@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Loop Simulator</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --border: #dde1e7;
+  --text: #1b1f24; --muted: #5d6673; --accent: #2f6fdf;
+  --user: #2f6fdf; --assistant: #8a4fd8; --tool: #c27c0e; --err: #d1383d; --ok: #1f9d55;
+  --hl-line: #fff4c2; --hl-gutter: #f2c94c;
+  --j-key: #8a4fd8; --j-str: #1f7a46; --j-num: #c2410c; --j-lit: #2f6fdf;
+  --shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --border: #2b313b;
+    --text: #e6e9ee; --muted: #9aa4b2; --accent: #6ea0ff;
+    --user: #6ea0ff; --assistant: #b88cff; --tool: #f0b341; --err: #ff6b6f; --ok: #45c97e;
+    --hl-line: #3a3420; --hl-gutter: #d9a92a;
+    --j-key: #c6a2ff; --j-str: #7fd6a0; --j-num: #ffab70; --j-lit: #6ea0ff;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --border: #2b313b;
+  --text: #e6e9ee; --muted: #9aa4b2; --accent: #6ea0ff;
+  --user: #6ea0ff; --assistant: #b88cff; --tool: #f0b341; --err: #ff6b6f; --ok: #45c97e;
+  --hl-line: #3a3420; --hl-gutter: #d9a92a;
+  --j-key: #c6a2ff; --j-str: #7fd6a0; --j-num: #ffab70; --j-lit: #6ea0ff;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+button, select, input { font: inherit; color: inherit; }
+
+/* ---------- header ---------- */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+header h1 { font-size: 15px; margin: 0; font-weight: 650; white-space: nowrap; }
+header h1 span { color: var(--muted); font-weight: 400; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.btn { border: 1px solid var(--border); background: var(--panel-2); border-radius: 7px;
+  padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:disabled { opacity: .4; cursor: default; }
+select { border: 1px solid var(--border); background: var(--panel-2); border-radius: 7px; padding: 5px 8px; max-width: 100%; }
+.stepcount { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 92px; }
+.spacer { flex: 1; }
+.small { font-size: 12px; color: var(--muted); }
+a { color: var(--accent); }
+
+/* ---------- diagram ---------- */
+.diagram { display: grid; grid-template-columns: 1fr 1.1fr 1.3fr 1.1fr 1fr; align-items: center;
+  gap: 0; padding: 14px 16px 8px; }
+.node { border: 2px solid var(--border); border-radius: 12px; background: var(--panel);
+  padding: 10px 12px; text-align: center; transition: all .25s; box-shadow: var(--shadow); }
+.node b { display: block; font-size: 14px; }
+.node small { color: var(--muted); font-size: 12px; }
+.node.active { transform: translateY(-2px); }
+#n-tools.active { border-color: var(--tool); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tool) 22%, transparent); }
+#n-app.active { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+#n-model.active { border-color: var(--assistant); box-shadow: 0 0 0 4px color-mix(in srgb, var(--assistant) 22%, transparent); }
+.wire { position: relative; height: 44px; display: flex; align-items: center; justify-content: center; }
+.wire::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed var(--border); }
+.wire .label { position: relative; background: var(--bg); padding: 1px 8px; font-size: 12px; border-radius: 6px;
+  color: var(--muted); opacity: 0; transition: opacity .2s; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.wire.on::before { border-top: 2px solid currentColor; }
+.wire.on .label { opacity: 1; color: currentColor; font-weight: 600; }
+.wire.model { color: var(--assistant); } .wire.tools { color: var(--tool); }
+.wire.err { color: var(--err); }
+.wire .arrow { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px;
+  border-top: 2px solid currentColor; border-right: 2px solid currentColor; opacity: 0; }
+.wire.on.right .arrow { right: 2px; transform: rotate(45deg); opacity: 1; }
+.wire.on.left .arrow { left: 2px; transform: rotate(-135deg); opacity: 1; }
+.wire.on .pulse { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
+  background: currentColor; animation: travel 1s ease-in-out infinite; }
+.wire.on.left .pulse { animation-name: travel-left; }
+@keyframes travel { from { left: 0; opacity: 1; } to { left: calc(100% - 10px); opacity: .2; } }
+@keyframes travel-left { from { left: calc(100% - 10px); opacity: 1; } to { left: 0; opacity: .2; } }
+
+.context { margin: 0 16px 10px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; display: flex; align-items: center; gap: 10px; }
+.context .lbl { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.chips { display: flex; gap: 3px; flex: 1; min-width: 0; height: 22px; }
+.chip { height: 100%; border-radius: 4px; min-width: 18px; font-size: 10.5px; color: #fff; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; transition: all .3s; }
+.chip.user { background: var(--user); } .chip.assistant { background: var(--assistant); }
+.chip.toolres { background: var(--tool); }
+.chip.new { outline: 3px solid var(--hl-gutter); outline-offset: 1px; }
+.context .tok { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- main ---------- */
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 12px; padding: 0 16px 16px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; min-width: 0; box-shadow: var(--shadow); }
+.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+  margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.code { overflow-x: auto; padding: 6px 0; font-size: 12.5px; line-height: 1.65; }
+.code .ln { display: flex; white-space: pre; border-left: 3px solid transparent; }
+.code .ln .no { width: 34px; text-align: right; padding-right: 10px; color: var(--muted); user-select: none; flex: none; }
+.code .ln .src { padding-right: 16px; }
+.code .ln.hl { background: var(--hl-line); border-left-color: var(--hl-gutter); }
+.code .ln.hl .no { color: var(--text); font-weight: 700; }
+.tk-kw { color: var(--assistant); } .tk-str { color: var(--j-str); } .tk-com { color: var(--muted); font-style: italic; }
+.tk-num { color: var(--j-num); }
+.vars { border-top: 1px solid var(--border); padding: 8px 12px; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12.5px; }
+.vars .k { color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+.vars .v { font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.vars .v.changed { background: var(--hl-line); border-radius: 3px; }
+
+.explain { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.explain h3 { margin: 0 0 6px; font-size: 16px; }
+.explain p { margin: 6px 0; }
+.explain .insight { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--hl-gutter);
+  background: var(--panel-2); border-radius: 0 6px 6px 0; }
+.explain .recall { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--accent);
+  background: var(--panel-2); border-radius: 0 6px 6px 0; }
+.explain .final { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.explain .final.bad { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.explain code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; font-size: 12.5px; }
+
+.tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: end; }
+.tab { padding: 6px 10px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; cursor: pointer;
+  color: var(--muted); background: none; }
+.tab.on { color: var(--text); border-color: var(--border); background: var(--panel-2); font-weight: 600; }
+.tab .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--hl-gutter); margin-left: 5px; vertical-align: middle; opacity: 0; }
+.tab .dot.on { opacity: 1; }
+.tabs label { margin-left: auto; padding: 4px 6px; font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+.tabbody { padding: 10px 12px; max-height: 52vh; overflow: auto; background: var(--panel-2); border-radius: 0 0 10px 10px; }
+pre.json { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.j-key { color: var(--j-key); } .j-str { color: var(--j-str); } .j-num { color: var(--j-num); } .j-lit { color: var(--j-lit); }
+.httpline { font-family: ui-monospace, Menlo, monospace; font-size: 12px; margin: 0 0 6px; color: var(--muted); }
+.httpline b { color: var(--text); }
+.sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 4px; }
+.sec:first-child { margin-top: 0; }
+
+.msg { border: 1px solid var(--border); border-left: 4px solid var(--user); background: var(--panel); border-radius: 8px;
+  padding: 6px 10px; margin-bottom: 8px; }
+.msg.assistant { border-left-color: var(--assistant); }
+.msg.toolres { border-left-color: var(--tool); }
+.msg.new { box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl-gutter) 60%, transparent); }
+.msg .role { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.msg .role i { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.block { margin-top: 5px; font-size: 12.5px; }
+.block .bt { font-family: ui-monospace, Menlo, monospace; font-size: 11px; padding: 0 5px; border-radius: 4px;
+  background: var(--panel-2); border: 1px solid var(--border); margin-right: 6px; }
+.block .bt.tool_use { color: var(--tool); border-color: var(--tool); }
+.block .bt.tool_result { color: var(--tool); border-color: var(--tool); }
+.block .bt.err { color: var(--err); border-color: var(--err); }
+.block .bt.thinking { color: var(--muted); }
+.block .mono { font-size: 12px; }
+
+.trace { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.trace div { padding: 2px 0; border-bottom: 1px dashed var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace .m { color: var(--assistant); } .trace .t { color: var(--tool); } .trace .e { color: var(--err); } .trace .o { color: var(--ok); }
+.trace div.cur { background: var(--hl-line); }
+
+.scrub { padding: 0 16px 18px; display: flex; align-items: center; gap: 10px; }
+.scrub input { flex: 1; accent-color: var(--accent); }
+
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+  .diagram { grid-template-columns: 1fr 0.7fr 1fr 0.7fr 1fr; padding: 12px 16px 6px; }
+  .node small { display: none; }
+  .wire .label { font-size: 10px; }
+  .tabbody { max-height: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Loop Simulator <span>· experiment 001</span></h1>
+  <select id="scenario" aria-label="Scenario"></select>
+  <div class="controls">
+    <button class="btn" id="b-reset" title="Reset (R)">⏮ Reset</button>
+    <button class="btn" id="b-back" title="Step back (←)">◀ Back</button>
+    <button class="btn primary" id="b-step" title="Step (→)">Step ▶</button>
+    <button class="btn" id="b-run" title="Run / pause (Space)">⏵ Run</button>
+    <select id="speed" aria-label="Speed">
+      <option value="1600">slow</option><option value="900" selected>normal</option><option value="350">fast</option>
+    </select>
+    <span class="stepcount" id="stepcount"></span>
+  </div>
+  <span class="spacer"></span>
+  <span class="small">Scripted model · synthetic data · no API key needed</span>
+</header>
+
+<section class="diagram" aria-label="Who is talking to whom">
+  <div class="node" id="n-tools"><b>🔧 Tools</b><small>your functions</small></div>
+  <div class="wire tools" id="w-tools"><span class="pulse"></span><span class="arrow"></span><span class="label" id="w-tools-l"></span></div>
+  <div class="node" id="n-app"><b>🔁 Your app</b><small>the loop · holds messages[]</small></div>
+  <div class="wire model" id="w-model"><span class="pulse"></span><span class="arrow"></span><span class="label" id="w-model-l"></span></div>
+  <div class="node" id="n-model"><b>🧠 Model API</b><small>stateless · claude-opus-5-5</small></div>
+</section>
+
+<div class="context">
+  <span class="lbl">messages[]</span>
+  <div class="chips" id="chips"></div>
+  <span class="tok" id="ctxtok"></span>
+</div>
+
+<main>
+  <section class="panel">
+    <h2>agent.js — the whole loop <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">(highlighted = running now)</span></h2>
+    <div class="code" id="code"></div>
+    <div class="vars" id="vars"></div>
+  </section>
+  <section class="panel">
+    <div class="explain" id="explain"></div>
+    <div class="tabs" id="tabs">
+      <button class="tab" data-tab="http">HTTP / call<span class="dot"></span></button>
+      <button class="tab" data-tab="messages">messages[]<span class="dot"></span></button>
+      <button class="tab" data-tab="tools">Tool schemas<span class="dot"></span></button>
+      <button class="tab" data-tab="trace">Trace<span class="dot"></span></button>
+      <label><input type="checkbox" id="follow" checked> follow</label>
+    </div>
+    <div class="tabbody" id="tabbody"></div>
+  </section>
+</main>
+
+<div class="scrub">
+  <span class="small">timeline</span>
+  <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Timeline">
+</div>
+
+<script>
+"use strict";
+const MODEL = "claude-opus-5-5";
+const API_VERSION = "2026-10-21";
+
+/* ------------------------------------------------------------------
+   The code shown on the left. Line indexes below are 0-based.
+------------------------------------------------------------------- */
+const CODE = [
+  'const tools = [get_weather, get_local_time];   // JSON schemas only',
+  'const messages = [{ role: "user", content: USER_PROMPT }];',
+  '',
+  'for (let turn = 1; turn <= MAX_TURNS; turn++) {',
+  '  const response = await POST("/v1/messages", {',
+  '    model: "claude-opus-5-5", max_tokens: 16000, tools, messages',
+  '  });',
+  '  messages.push({ role: "assistant", content: response.content });',
+  '',
+  '  if (response.stop_reason !== "tool_use") {',
+  '    return response;                         // the model is done',
+  '  }',
+  '',
+  '  const results = [];',
+  '  for (const call of response.content.filter(b => b.type === "tool_use")) {',
+  '    try {',
+  '      const output = await runTool(call.name, call.input);  // YOUR code runs it',
+  '      results.push({ type: "tool_result", tool_use_id: call.id, content: output });',
+  '    } catch (err) {',
+  '      results.push({ type: "tool_result", tool_use_id: call.id,',
+  '                     content: String(err), is_error: true });',
+  '    }',
+  '  }',
+  '  messages.push({ role: "user", content: results });',
+  '}',
+  'throw new Error("Stopped: reached MAX_TURNS");',
+];
+const L = { TOOLS: [0], MSGS: [1], FOR: [3], POST: [4, 5, 6], PUSH_A: [7], CHECK: [9], RETURN: [10],
+  RESULTS: [13], FOR_CALL: [14], RUN: [15, 16], PUSH_OK: [17], CATCH: [18, 19, 20], PUSH_U: [23], THROW: [25] };
+
+/* ------------------------------------------------------------------
+   Mock tools: a JSON schema (what the model sees) + a function (what your app runs).
+   All data is synthetic.
+------------------------------------------------------------------- */
+const WEATHER = {
+  Ljubljana: { city: "Ljubljana", temp_c: 6, condition: "light rain", precipitation_mm: 3.2 },
+  Zagreb: { city: "Zagreb", temp_c: 9, condition: "cloudy", precipitation_mm: 0 },
+};
+const TOOLS = {
+  get_weather: {
+    schema: {
+      name: "get_weather",
+      description: "Get the current weather for a city. Returns temperature in °C, condition and precipitation.",
+      input_schema: { type: "object", properties: { city: { type: "string", description: "City name, e.g. Ljubljana" } }, required: ["city"] },
+    },
+    run(input) {
+      const w = WEATHER[input.city];
+      if (!w) throw new Error(`Unknown city: "${input.city}"`);
+      return JSON.stringify(w);
+    },
+  },
+  get_local_time: {
+    schema: {
+      name: "get_local_time",
+      description: "Get the current local time (24h, HH:MM) in a city.",
+      input_schema: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+    },
+    run(input, ctx) {
+      ctx.minute = (ctx.minute ?? 55) + 1;           // the synthetic clock ticks one minute per call
+      ctx.lastTime = `16:${String(ctx.minute).padStart(2, "0")}`;
+      return JSON.stringify({ city: input.city, local_time: ctx.lastTime });
+    },
+  },
+};
+
+/* ------------------------------------------------------------------
+   Scenarios: the user prompt + a SCRIPTED model (canned responses per turn).
+   A real model would decide this; here it is fixed so every run is identical.
+------------------------------------------------------------------- */
+const think = (n = 60) => ({ type: "thinking", thinking: "", signature: `sig_synthetic_${n}` , _hiddenTokens: n });
+const text = (t) => ({ type: "text", text: t });
+const use = (name, input) => ({ type: "tool_use", name, input });
+
+const SCENARIOS = [
+  {
+    id: "no-tools", name: "1 · Model answers directly (no tool)",
+    prompt: "In one sentence: what is an agent loop?", maxTurns: 5,
+    respond: () => ({ stop: "end_turn", content: [think(40),
+      text("An agent loop is a program that repeatedly calls a model, runs the tools it asks for, and feeds the results back until the model says it is done.")] }),
+    recall: "The tools were sent with the request, but the model didn't use them. Who made that decision, and based on what information?",
+  },
+  {
+    id: "one-tool", name: "2 · One tool call",
+    prompt: "Do I need an umbrella in Ljubljana today?", maxTurns: 5,
+    respond: (turn) => turn === 1
+      ? { stop: "tool_use", content: [think(70), text("Let me check the current weather in Ljubljana."), use("get_weather", { city: "Ljubljana" })] }
+      : { stop: "end_turn", content: [think(50), text("Yes, take an umbrella: it's 6 °C with light rain in Ljubljana right now (3.2 mm so far).")] },
+    recall: "Who actually executed get_weather: the model or your code? And what would break if line 8 (pushing the assistant message) were deleted?",
+  },
+  {
+    id: "parallel", name: "3 · Parallel tool calls",
+    prompt: "Is it warmer right now in Ljubljana or Zagreb?", maxTurns: 5,
+    respond: (turn) => turn === 1
+      ? { stop: "tool_use", content: [think(90), text("I'll check both cities."), use("get_weather", { city: "Ljubljana" }), use("get_weather", { city: "Zagreb" })] }
+      : { stop: "end_turn", content: [think(60), text("Zagreb is warmer: 9 °C and cloudy, versus 6 °C with light rain in Ljubljana.")] },
+    recall: "Why do both tool_results go into ONE user message, and how does the model know which result answers which call?",
+  },
+  {
+    id: "tool-error", name: "4 · Tool fails (is_error)",
+    prompt: "What's the weather in Atlantis?", maxTurns: 5,
+    respond: (turn) => turn === 1
+      ? { stop: "tool_use", content: [think(60), use("get_weather", { city: "Atlantis" })] }
+      : { stop: "end_turn", content: [think(80), text("I couldn't get the weather for Atlantis: the weather service doesn't know that city (it's a mythical island). Did you mean a real place, like Atlanta?")] },
+    recall: "Why send the error back to the model as a tool_result instead of letting the exception crash the loop?",
+  },
+  {
+    id: "runaway", name: "5 · Runaway loop (MAX_TURNS)",
+    prompt: "Tell me when it is exactly 17:00 in Tokyo.", maxTurns: 4,
+    respond: (turn, ctx) => ({ stop: "tool_use", content: [think(50),
+      text(turn === 1 ? "I'll check the current time in Tokyo." : `It's ${ctx.lastTime} in Tokyo, not 17:00 yet. Checking again.`),
+      use("get_local_time", { city: "Tokyo" })] }),
+    recall: "Why does each extra turn cost MORE input tokens than the one before it? What else besides MAX_TURNS would you cap in production?",
+  },
+];
+
+/* ------------------------------------------------------------------
+   Simulation: run the loop once, recording a frame for every step.
+   Back / scrub just moves through this list.
+------------------------------------------------------------------- */
+const est = (obj) => Math.ceil(JSON.stringify(obj).length / 4);   // rough: ~4 chars per token
+const clean = (blocks) => blocks.map(({ _hiddenTokens, ...b }) => b);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const j = (o) => esc(JSON.stringify(o));
+
+function simulate(sc) {
+  const frames = [], trace = [], seen = new Set(), ctx = {};
+  const tools = Object.values(TOOLS).map((t) => t.schema);
+  const messages = [];
+  let tokIn = 0, tokOut = 0, modelCalls = 0, toolCalls = 0, idn = 0;
+  const vars = { turn: "—", MAX_TURNS: sc.maxTurns, "messages.length": 0, "response.stop_reason": "—", call: "—", "results.length": "—", "tokens (in/out)": "0 / 0" };
+  const once = (key, html) => (seen.has(key) ? "" : (seen.add(key), `<div class="insight">💡 ${html}</div>`));
+  const add = (f) => {
+    vars["tokens (in/out)"] = `${tokIn} / ${tokOut}`;
+    frames.push({ ...f, messages: structuredClone(messages), vars: { ...vars }, traceLen: trace.length });
+  };
+  const stats = () => `${modelCalls} model call${modelCalls === 1 ? "" : "s"}, ${toolCalls} tool call${toolCalls === 1 ? "" : "s"}, ${tokIn} input + ${tokOut} output tokens (simulated).`;
+
+  add({ lines: L.TOOLS, active: ["tools"], tab: "tools", title: "Declare the tools",
+    explain: `<p>A tool is just a JSON description: a <code>name</code>, a <code>description</code> and an <code>input_schema</code>. That's all the model ever sees. Your function code never leaves your machine.</p>
+      <p>The model decides <i>whether</i> and <i>how</i> to call a tool from the description alone, which is why tool descriptions are effectively prompts.</p>` });
+
+  messages.push({ role: "user", content: sc.prompt });
+  vars["messages.length"] = 1;
+  add({ lines: L.MSGS, active: ["app"], tab: "messages", newMsg: 0, title: "Start the conversation",
+    explain: `<p>The user's request: <code>${esc(sc.prompt)}</code></p>
+      <p><code>messages</code> is a plain array in <b>your</b> program, and it is the agent's entire short-term memory. There is no hidden state anywhere else. If something isn't in this array, the model doesn't know it.</p>` });
+
+  for (let turn = 1; turn <= sc.maxTurns; turn++) {
+    Object.assign(vars, { turn, "response.stop_reason": "—", call: "—", "results.length": "—" });
+    add({ lines: L.FOR, active: ["app"], title: `Turn ${turn} of max ${sc.maxTurns}`,
+      explain: turn === 1
+        ? `<p>Enter the loop. Note the hard cap: <code>turn &lt;= MAX_TURNS</code>.</p>${once("cap", "The model never decides when the loop stops. Your code does. Without a cap, a model that keeps asking for tools would run (and bill you) forever.")}`
+        : `<p>Back to the top of the loop. Everything that happened so far is in <code>messages</code> (${messages.length} items), and all of it gets sent again.</p>` });
+
+    const body = { model: MODEL, max_tokens: 16000, tools, messages: structuredClone(messages) };
+    const inTok = est(body);
+    trace.push({ c: "m", s: `→ model   turn ${turn}   POST /v1/messages   (${messages.length} messages, ~${inTok} input tokens)` });
+    add({ lines: L.POST, active: ["app", "model"], flow: { lane: "model", dir: "right", label: "POST /v1/messages" }, tab: "http",
+      http: { kind: "request", body }, title: "Send the WHOLE conversation to the model",
+      explain: `<p>The model API is <b>stateless</b>: it remembers nothing between calls. So every turn you send model + tools + the <i>entire</i> <code>messages</code> array.</p>
+        ${turn > 1 ? `<p>Look at the request: it contains turn ${turn - 1} again, plus the new tool results. ~${inTok} input tokens now.</p>` : ""}
+        ${once("stateless", "This is the most important fact in agent engineering: the conversation lives in YOUR app, not in the model. Memory, context limits, compaction, sessions and so on are all about managing this one array.")}` });
+
+    const r = sc.respond(turn, ctx);
+    const content = r.content.map((b) => (b.type === "tool_use" ? { type: "tool_use", id: `toolu_sim_${String(++idn).padStart(2, "0")}`, name: b.name, input: b.input } : b));
+    const hidden = content.reduce((n, b) => n + (b._hiddenTokens || 0), 0);
+    const outTok = est(clean(content)) + hidden;
+    tokIn += inTok; tokOut += outTok; modelCalls++;
+    const response = { id: `msg_sim_${String(turn).padStart(2, "0")}`, type: "message", role: "assistant", model: MODEL,
+      content: clean(content), stop_reason: r.stop, stop_sequence: null, usage: { input_tokens: inTok, output_tokens: outTok } };
+    vars["response.stop_reason"] = r.stop;
+    const uses = response.content.filter((b) => b.type === "tool_use");
+    trace.push({ c: "m", s: `← model   stop_reason=${r.stop}${uses.length ? `   tool_use × ${uses.length}` : ""}   (${outTok} output tokens)` });
+    let what;
+    if (r.stop === "tool_use") {
+      what = `<p>The model did <b>not</b> run anything. It returned ${uses.length > 1 ? `<b>${uses.length}</b> <code>tool_use</code> blocks` : "a <code>tool_use</code> block"}, which is a <i>request</i>: ${uses.map((u) => `<code>${esc(u.name)}(${j(u.input)})</code>`).join(" and ")}.</p>
+        <p>Each request has an <code>id</code> (${uses.map((u) => `<code>${u.id}</code>`).join(", ")}). Your result must quote it back.</p>
+        ${uses.length > 1 ? once("parallel", "Several tool_use blocks in one response = <b>parallel tool calls</b>. The model asked for all of them at once because they don't depend on each other.") : ""}`;
+    } else {
+      what = `<p><code>end_turn</code> means the model is finished and the text is its final answer.</p>`;
+    }
+    add({ lines: L.POST, active: ["app", "model"], flow: { lane: "model", dir: "left", label: `200 · stop_reason: ${r.stop}` }, tab: "http",
+      http: { kind: "response", body: response }, title: `Model replies: stop_reason = "${r.stop}"`,
+      explain: what + once("thinking", `The first block is <code>thinking</code> with empty text. This model always thinks first. You're billed for it (that's part of <code>output_tokens</code>), but the reasoning text is hidden by default. You still have to send this block back <b>unchanged</b>, which is why line 8 pushes the whole <code>content</code> array, not just the text.`) });
+
+    messages.push({ role: "assistant", content: clean(content) });
+    vars["messages.length"] = messages.length;
+    add({ lines: L.PUSH_A, active: ["app"], tab: "messages", newMsg: messages.length - 1, title: "Remember what the model said",
+      explain: `<p>Append the assistant's full <code>content</code> (every block) to <code>messages</code>.</p>
+        ${once("pushA", "Forget this line and the next request would contain tool results for a call the model never made. The API rejects that with a 400 error. You are the one keeping the transcript consistent.")}` });
+
+    const cont = r.stop === "tool_use";
+    add({ lines: L.CHECK, active: ["app"], title: `stop_reason is "${r.stop}" → ${cont ? "keep going" : "exit the loop"}`,
+      explain: `<p>${cont ? "The model wants tools, so we have work to do." : "No more tool requests, so we're done."}</p>
+        ${once("check", "This one <code>if</code> is the heart of the loop. The model <i>signals</i> through <code>stop_reason</code>, and your code <i>decides</i> what happens next. Other values you'll meet later: <code>max_tokens</code> (cut off), <code>refusal</code>, <code>pause_turn</code>.")}` });
+
+    if (!cont) {
+      const answer = response.content.filter((b) => b.type === "text").map((b) => b.text).join(" ");
+      trace.push({ c: "o", s: `✓ done    ${stats()}` });
+      add({ lines: L.RETURN, active: ["app"], done: "ok", tab: "trace", title: "Done ✅",
+        explain: `<div class="final"><b>Final answer:</b> ${esc(answer)}</div><p class="small">${stats()}</p>
+          <div class="recall">🧠 <b>Check yourself:</b> ${sc.recall}</div>` });
+      return { frames, trace };
+    }
+
+    const results = [];
+    vars["results.length"] = 0;
+    add({ lines: L.RESULTS, active: ["app"], title: "Prepare a list for the tool results",
+      explain: `<p>We'll run every <code>tool_use</code> block and collect one <code>tool_result</code> per call.</p>` });
+
+    for (const call of uses) {
+      vars.call = `${call.name}(${JSON.stringify(call.input)})`;
+      add({ lines: L.FOR_CALL, active: ["app"], title: `Next call: ${call.name}`,
+        explain: `<p>Tool <code>${esc(call.name)}</code>, input <code>${j(call.input)}</code>, id <code>${call.id}</code>.</p>` });
+      toolCalls++;
+      trace.push({ c: "t", s: `→ tool    ${call.name}(${JSON.stringify(call.input)})   id=${call.id}` });
+      add({ lines: L.RUN, active: ["app", "tools"], flow: { lane: "tools", dir: "left", label: `runTool("${call.name}")` }, tab: "http",
+        http: { kind: "tool-call", call }, title: `Your code runs ${call.name}`,
+        explain: `<p>This is a normal function call in your process, not an HTTP call to the model.</p>
+          ${once("power", "The model can only <i>ask</i>. This line is where power actually lives, so it's where safety goes: validate the input against the schema, check permissions (\"is this agent allowed to do that?\"), add timeouts, log it.")}` });
+      try {
+        const output = TOOLS[call.name].run(call.input, ctx);
+        const res = { type: "tool_result", tool_use_id: call.id, content: output };
+        results.push(res);
+        vars["results.length"] = results.length;
+        trace.push({ c: "t", s: `← tool    ok   ${output}` });
+        add({ lines: L.PUSH_OK, active: ["app", "tools"], flow: { lane: "tools", dir: "right", label: "returned ✓" }, tab: "http",
+          http: { kind: "tool-result", res }, title: "Tool returned → wrap it as a tool_result",
+          explain: `<p>Output: <code>${esc(output)}</code></p><p>It gets wrapped with <code>tool_use_id: "${call.id}"</code> so the model can match it to its request.</p>` });
+      } catch (err) {
+        const res = { type: "tool_result", tool_use_id: call.id, content: String(err), is_error: true };
+        results.push(res);
+        vars["results.length"] = results.length;
+        trace.push({ c: "e", s: `← tool    ERROR   ${String(err)}` });
+        add({ lines: L.CATCH, active: ["app", "tools"], flow: { lane: "tools", dir: "right", label: "threw ✗", err: true }, tab: "http",
+          http: { kind: "tool-result", res }, title: "The tool threw an error",
+          explain: `<p><code>${esc(String(err))}</code></p>
+            <p>Don't crash the loop and don't hide the error. Send it back as a <code>tool_result</code> with <code>is_error: true</code>.</p>
+            ${once("err", "Errors are information. Given the error, the model can recover: retry with different input, try another tool, or explain the problem to the user.")}` });
+      }
+    }
+
+    messages.push({ role: "user", content: results });
+    vars["messages.length"] = messages.length;
+    vars.call = "—";
+    add({ lines: L.PUSH_U, active: ["app"], tab: "messages", newMsg: messages.length - 1, title: "Send the results back, as role \"user\"",
+      explain: `<p>The results are appended as a <b>user</b> message. ${results.length > 1 ? "All of them go in <b>one</b> message." : ""}</p>
+        ${once("userRole", "Surprise: the <code>messages</code> array has only two roles, <code>user</code> and <code>assistant</code>. Tool results travel in a user message, and the <code>tool_use_id</code> links each result to its request.")}` });
+  }
+
+  trace.push({ c: "e", s: `✗ stopped MAX_TURNS=${sc.maxTurns} reached   ${stats()}` });
+  add({ lines: L.THROW, active: ["app"], done: "limit", tab: "trace", title: "Stopped by MAX_TURNS 🛑",
+    explain: `<div class="final bad"><b>The loop gave up after ${sc.maxTurns} turns.</b> The model would have happily kept going.</div>
+      <p>A model can't "wait". Every check is another full API call with the entire, growing history. ${stats()}</p>
+      ${once("runaway", "In production you also cap time and money, and you return a clear failure state (\"gave up: turn limit\") instead of crashing or returning garbage.")}
+      <div class="recall">🧠 <b>Check yourself:</b> ${sc.recall}</div>` });
+  return { frames, trace };
+}
+
+/* ------------------------------------------------------------------
+   Rendering
+------------------------------------------------------------------- */
+const $ = (id) => document.getElementById(id);
+let frames = [], idx = 0, timer = null, tab = "tools", scenario = SCENARIOS[0];
+
+function hlJSON(obj) {
+  return esc(JSON.stringify(obj, null, 2)).replace(
+    /(&quot;(?:[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g,
+    (m, str, colon, lit, num) => str ? (colon ? `<span class="j-key">${str}</span>${colon}` : `<span class="j-str">${str}</span>`)
+      : lit ? `<span class="j-lit">${lit}</span>` : `<span class="j-num">${num}</span>`);
+}
+function hlCode(line) {
+  let s = esc(line), com = "";
+  const ci = s.indexOf("//");
+  if (ci >= 0) { com = `<span class="tk-com">${s.slice(ci)}</span>`; s = s.slice(0, ci); }
+  s = s.replace(/(&quot;[^&]*?&quot;)/g, '<span class="tk-str">$1</span>')
+       .replace(/\b(const|let|for|of|if|return|await|try|catch|throw|new)\b/g, '<span class="tk-kw">$1</span>')
+       .replace(/\b(\d+)\b/g, '<span class="tk-num">$1</span>');
+  return s + com;
+}
+
+function renderCode(f) {
+  $("code").innerHTML = CODE.map((line, i) =>
+    `<div class="ln${f.lines.includes(i) ? " hl" : ""}"><span class="no">${i + 1}</span><span class="src">${hlCode(line) || " "}</span></div>`).join("");
+  const el = $("code").querySelector(".hl");
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+function renderVars(f) {
+  const prev = frames[idx - 1]?.vars || {};
+  $("vars").innerHTML = Object.entries(f.vars).map(([k, v]) =>
+    `<span class="k">${esc(k)}</span><span class="v${idx > 0 && prev[k] !== v ? " changed" : ""}">${esc(v)}</span>`).join("");
+}
+function renderDiagram(f) {
+  for (const n of ["tools", "app", "model"]) $(`n-${n}`).classList.toggle("active", f.active.includes(n));
+  for (const lane of ["tools", "model"]) {
+    const w = $(`w-${lane}`), on = f.flow?.lane === lane;
+    w.className = `wire ${lane}${on ? ` on ${f.flow.dir}${f.flow.err ? " err" : ""}` : ""}`;
+    $(`w-${lane}-l`).textContent = on ? f.flow.label : "";
+  }
+  const isToolRes = (m) => m.role === "user" && Array.isArray(m.content);
+  const sizes = f.messages.map((m) => est(m));
+  const total = sizes.reduce((a, b) => a + b, 0) || 1;
+  $("chips").innerHTML = f.messages.map((m, i) => {
+    const cls = isToolRes(m) ? "toolres" : m.role;
+    const label = isToolRes(m) ? "tool results" : m.role;
+    return `<div class="chip ${cls}${i === f.newMsg ? " new" : ""}" style="flex:${Math.max(sizes[i] / total, 0.06)}" title="${label} · ~${sizes[i]} tokens">${label}</div>`;
+  }).join("");
+  $("ctxtok").textContent = `~${est(f.messages)} tokens · resent every call`;
+}
+function renderExplain(f) {
+  $("explain").innerHTML = `<h3>${esc(f.title)}</h3>${f.explain}`;
+}
+
+function renderMsg(m, isNew) {
+  const toolRes = m.role === "user" && Array.isArray(m.content);
+  const blocks = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+  const body = blocks.map((b) => {
+    if (b.type === "text") return `<div class="block"><span class="bt">text</span>${esc(b.text)}</div>`;
+    if (b.type === "thinking") return `<div class="block"><span class="bt thinking">thinking</span><span class="small">"" (hidden) · signature ${esc(b.signature)}</span></div>`;
+    if (b.type === "tool_use") return `<div class="block"><span class="bt tool_use">tool_use</span><span class="mono">${esc(b.name)}(${j(b.input)})</span> <span class="small">id ${b.id}</span></div>`;
+    if (b.type === "tool_result") return `<div class="block"><span class="bt tool_result${b.is_error ? " err" : ""}">tool_result${b.is_error ? " · is_error" : ""}</span><span class="small">→ ${b.tool_use_id}</span><div class="mono">${esc(b.content)}</div></div>`;
+    return "";
+  }).join("");
+  return `<div class="msg ${toolRes ? "toolres" : m.role}${isNew ? " new" : ""}"><div class="role">${m.role}${toolRes ? " <i>(carrying tool results)</i>" : ""}</div>${body}</div>`;
+}
+
+function renderTab(f) {
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.classList.toggle("on", t.dataset.tab === tab);
+    t.querySelector(".dot").classList.toggle("on", t.dataset.tab === f.tab && f.tab !== tab);
+  });
+  let h = "";
+  if (tab === "http") {
+    const lastHttp = [...frames.slice(0, idx + 1)].reverse().find((x) => x.http);
+    const x = lastHttp?.http;
+    if (!x) h = `<p class="small">No calls yet. Step forward to see the first request.</p>`;
+    else if (x.kind === "request") h = `<div class="sec">Request · app → model</div>
+      <p class="httpline"><b>POST</b> https://api.anthropic.com/v1/messages<br>x-api-key: $ANTHROPIC_API_KEY<br>anthropic-version: ${API_VERSION}<br>content-type: application/json</p>
+      <pre class="json">${hlJSON(x.body)}</pre>`;
+    else if (x.kind === "response") h = `<div class="sec">Response · model → app</div><p class="httpline"><b>HTTP 200</b> · usage numbers are simulated</p><pre class="json">${hlJSON(x.body)}</pre>`;
+    else if (x.kind === "tool-call") h = `<div class="sec">Local function call · app → tool (no HTTP to the model)</div>
+      <pre class="json">runTool(${esc(JSON.stringify(x.call.name))}, ${hlJSON(x.call.input)})</pre>
+      <div class="sec">from this tool_use block</div><pre class="json">${hlJSON(x.call)}</pre>`;
+    else if (x.kind === "tool-result") h = `<div class="sec">tool_result block (will be sent back to the model)</div><pre class="json">${hlJSON(x.res)}</pre>`;
+  } else if (tab === "messages") {
+    h = f.messages.length ? f.messages.map((m, i) => renderMsg(m, i === f.newMsg)).join("") : `<p class="small">Empty. Nothing has been said yet.</p>`;
+  } else if (tab === "tools") {
+    h = `<p class="small" style="margin-top:0">This is everything the model knows about your tools. Sent inside <b>every</b> request.</p><pre class="json">${hlJSON(Object.values(TOOLS).map((t) => t.schema))}</pre>`;
+  } else if (tab === "trace") {
+    const t = simTrace.slice(0, f.traceLen);
+    h = t.length ? `<div class="trace">${t.map((e, i) => `<div class="${e.c}${i === t.length - 1 ? " cur" : ""}">${esc(e.s)}</div>`).join("")}</div>`
+      : `<p class="small">Trace is empty. Every model call and tool call will be logged here.</p>`;
+  }
+  $("tabbody").innerHTML = h;
+}
+
+let simTrace = [];
+function load(sc) {
+  stop();
+  scenario = sc;
+  ({ frames, trace: simTrace } = simulate(sc));
+  idx = 0;
+  tab = frames[0].tab || "tools";
+  $("scrub").max = frames.length - 1;
+  render();
+}
+function render() {
+  const f = frames[idx];
+  if ($("follow").checked && f.tab) tab = f.tab;
+  renderCode(f); renderVars(f); renderDiagram(f); renderExplain(f); renderTab(f);
+  $("stepcount").textContent = `step ${idx + 1} / ${frames.length}`;
+  $("scrub").value = idx;
+  $("b-back").disabled = idx === 0;
+  $("b-step").disabled = idx === frames.length - 1;
+  if (idx === frames.length - 1) stop();
+}
+function go(i) { idx = Math.max(0, Math.min(frames.length - 1, i)); render(); }
+function stop() { clearInterval(timer); timer = null; $("b-run").textContent = "⏵ Run"; }
+function run() {
+  if (timer) return stop();
+  if (idx === frames.length - 1) idx = 0;
+  $("b-run").textContent = "⏸ Pause";
+  timer = setInterval(() => { if (idx >= frames.length - 1) stop(); else go(idx + 1); }, +$("speed").value);
+  go(idx);
+}
+
+$("scenario").innerHTML = SCENARIOS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+$("scenario").onchange = (e) => load(SCENARIOS.find((s) => s.id === e.target.value));
+$("b-step").onclick = () => { stop(); go(idx + 1); };
+$("b-back").onclick = () => { stop(); go(idx - 1); };
+$("b-reset").onclick = () => { stop(); go(0); };
+$("b-run").onclick = run;
+$("speed").onchange = () => { if (timer) { stop(); run(); } };
+$("scrub").oninput = (e) => { stop(); go(+e.target.value); };
+$("follow").onchange = () => render();
+document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => { tab = t.dataset.tab; $("follow").checked = false; renderTab(frames[idx]); }));
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(idx + 1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(idx - 1); }
+  else if (e.key === " ") { e.preventDefault(); run(); }
+  else if (e.key === "r" || e.key === "R") { stop(); go(0); }
+});
+load(SCENARIOS[0]);
+</script>
+</body>
+</html>
