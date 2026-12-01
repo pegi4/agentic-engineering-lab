@@ -17,6 +17,18 @@ Controls: `→` step, `←` back, `Space` run/pause, `R` reset, or drag the time
 3. Parallel tool calls (two `tool_use` blocks in one response)
 4. Tool fails (`is_error: true` result)
 5. Runaway loop stopped by `MAX_TURNS`
+6. Cut off by `max_tokens`
+
+## Two versions of the loop
+
+Use the selector at the top to switch versions.
+
+- **v1 (naive):** `if (stop_reason !== "tool_use") return`. Anything that isn't a tool request counts as "done". In scenario 6 it returns a cut-off answer as a success: a silent failure.
+- **v2:** a `switch` over every `stop_reason`. `max_tokens` is retried with double the room (up to a cap), `refusal` and unknown values throw, and only `end_turn` counts as done.
+
+## Workflows vs agents
+
+`simulator/patterns.html` (linked from the loop simulator's header) steps through the patterns from *Building Effective Agents*, all handling the same refund ticket: single call, prompt chaining, routing, parallelization, orchestrator–workers, evaluator–optimizer and a full agent. Each step shows **who chose the step** (your code or the model) and **who produced the output**, plus calls, sequential steps and relative cost. The last view compares them side by side.
 
 ## What is real and what is simulated
 

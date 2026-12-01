@@ -121,6 +121,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); g
   background: var(--panel-2); border-radius: 0 6px 6px 0; }
 .explain .final { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .explain .final.bad { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.explain .final.warn { background: color-mix(in srgb, var(--hl-gutter) 22%, transparent); border: 1px dashed var(--hl-gutter); }
 .explain code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; font-size: 12.5px; }
 
 .tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: end; }
@@ -175,6 +176,10 @@ pre.json { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; 
 <header>
   <h1>Agent Loop Simulator <span>· experiment 001</span></h1>
   <select id="scenario" aria-label="Scenario"></select>
+  <select id="version" aria-label="Loop version">
+    <option value="v1">Loop v1: naive</option>
+    <option value="v2">Loop v2: handles every stop_reason</option>
+  </select>
   <div class="controls">
     <button class="btn" id="b-reset" title="Reset (R)">⏮ Reset</button>
     <button class="btn" id="b-back" title="Step back (←)">◀ Back</button>
@@ -187,6 +192,7 @@ pre.json { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; 
   </div>
   <span class="spacer"></span>
   <span class="small">Scripted model · synthetic data · no API key needed</span>
+  <a class="small" href="patterns.html" style="color:var(--accent)">Workflows vs agents →</a>
 </header>
 
 <section class="diagram" aria-label="Who is talking to whom">
@@ -205,7 +211,7 @@ pre.json { margin: 0; font-size: 12px; line-height: 1.5; white-space: pre-wrap; 
 
 <main>
   <section class="panel">
-    <h2>agent.js — the whole loop <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">(highlighted = running now)</span></h2>
+    <h2>agent.js — the whole loop (<span id="vername">v1</span>) <span class="small" style="text-transform:none;letter-spacing:0;font-weight:400">(highlighted = running now)</span></h2>
     <div class="code" id="code"></div>
     <div class="vars" id="vars"></div>
   </section>
@@ -233,38 +239,88 @@ const MODEL = "claude-opus-5-5";
 const API_VERSION = "2026-10-21";
 
 /* ------------------------------------------------------------------
-   The code shown on the left. Line indexes below are 0-based.
+   The code shown on the left, in two versions. Line indexes are 0-based.
+   v1 has the classic "anything that isn't tool_use = done" bug on purpose.
 ------------------------------------------------------------------- */
-const CODE = [
-  'const tools = [get_weather, get_local_time];   // JSON schemas only',
-  'const messages = [{ role: "user", content: USER_PROMPT }];',
-  '',
-  'for (let turn = 1; turn <= MAX_TURNS; turn++) {',
-  '  const response = await POST("/v1/messages", {',
-  '    model: "claude-opus-5-5", max_tokens: 16000, tools, messages',
-  '  });',
-  '  messages.push({ role: "assistant", content: response.content });',
-  '',
-  '  if (response.stop_reason !== "tool_use") {',
-  '    return response;                         // the model is done',
-  '  }',
-  '',
-  '  const results = [];',
-  '  for (const call of response.content.filter(b => b.type === "tool_use")) {',
-  '    try {',
-  '      const output = await runTool(call.name, call.input);  // YOUR code runs it',
-  '      results.push({ type: "tool_result", tool_use_id: call.id, content: output });',
-  '    } catch (err) {',
-  '      results.push({ type: "tool_result", tool_use_id: call.id,',
-  '                     content: String(err), is_error: true });',
-  '    }',
-  '  }',
-  '  messages.push({ role: "user", content: results });',
-  '}',
-  'throw new Error("Stopped: reached MAX_TURNS");',
-];
-const L = { TOOLS: [0], MSGS: [1], FOR: [3], POST: [4, 5, 6], PUSH_A: [7], CHECK: [9], RETURN: [10],
-  RESULTS: [13], FOR_CALL: [14], RUN: [15, 16], PUSH_OK: [17], CATCH: [18, 19, 20], PUSH_U: [23], THROW: [25] };
+const VERSIONS = {
+  v1: {
+    code: [
+      'const tools = [get_weather, get_local_time];   // JSON schemas only',
+      'const messages = [{ role: "user", content: USER_PROMPT }];',
+      '',
+      'for (let turn = 1; turn <= MAX_TURNS; turn++) {',
+      '  const response = await POST("/v1/messages", {',
+      '    model: "claude-opus-5-5", max_tokens: MAX_TOKENS, tools, messages',
+      '  });',
+      '  messages.push({ role: "assistant", content: response.content });',
+      '',
+      '  if (response.stop_reason !== "tool_use") {',
+      '    return response;                         // the model is done ...right?',
+      '  }',
+      '',
+      '  const results = [];',
+      '  for (const call of response.content.filter(b => b.type === "tool_use")) {',
+      '    try {',
+      '      const output = await runTool(call.name, call.input);  // YOUR code runs it',
+      '      results.push({ type: "tool_result", tool_use_id: call.id, content: output });',
+      '    } catch (err) {',
+      '      results.push({ type: "tool_result", tool_use_id: call.id,',
+      '                     content: String(err), is_error: true });',
+      '    }',
+      '  }',
+      '  messages.push({ role: "user", content: results });',
+      '}',
+      'throw new Error("Stopped: reached MAX_TURNS");',
+    ],
+    L: { TOOLS: [0], MSGS: [1], FOR: [3], POST: [4, 5, 6], PUSH_A: [7], CHECK: [9], RETURN: [10],
+      RESULTS: [13], FOR_CALL: [14], RUN: [15, 16], PUSH_OK: [17], CATCH: [18, 19, 20], PUSH_U: [23], THROW: [25] },
+  },
+  v2: {
+    code: [
+      'const tools = [get_weather, get_local_time];   // JSON schemas only',
+      'const messages = [{ role: "user", content: USER_PROMPT }];',
+      'let maxTokens = MAX_TOKENS;',
+      '',
+      'for (let turn = 1; turn <= MAX_TURNS; turn++) {',
+      '  const response = await POST("/v1/messages", {',
+      '    model: "claude-opus-5-5", max_tokens: maxTokens, tools, messages',
+      '  });',
+      '',
+      '  switch (response.stop_reason) {            // handle EVERY value on purpose',
+      '    case "max_tokens":                       // cut off: text or tool call is incomplete',
+      '      if (maxTokens >= MAX_TOKENS_CAP) throw new Error("Cut off even at the cap");',
+      '      maxTokens *= 2;                        // retry this step with more room',
+      '      continue;',
+      '    case "refusal":',
+      '      throw new Error("Model refused");',
+      '    case "end_turn":',
+      '    case "tool_use":',
+      '      break;                                 // normal: handled below',
+      '    default:',
+      '      throw new Error(`Unhandled stop_reason: ${response.stop_reason}`);',
+      '  }',
+      '  messages.push({ role: "assistant", content: response.content });',
+      '  if (response.stop_reason === "end_turn") return response;   // really done',
+      '',
+      '  const results = [];',
+      '  for (const call of response.content.filter(b => b.type === "tool_use")) {',
+      '    try {',
+      '      const output = await runTool(call.name, call.input);  // YOUR code runs it',
+      '      results.push({ type: "tool_result", tool_use_id: call.id, content: output });',
+      '    } catch (err) {',
+      '      results.push({ type: "tool_result", tool_use_id: call.id,',
+      '                     content: String(err), is_error: true });',
+      '    }',
+      '  }',
+      '  messages.push({ role: "user", content: results });',
+      '}',
+      'throw new Error("Stopped: reached MAX_TURNS");',
+    ],
+    L: { TOOLS: [0], MSGS: [1, 2], FOR: [4], POST: [5, 6, 7], SW_MAX: [9, 10], SW_CAP: [11], SW_DOUBLE: [12], SW_CONT: [13],
+      SW_REFUSAL: [9, 14, 15], SW_OK: [9, 16, 17, 18], SW_DEFAULT: [9, 19, 20], PUSH_A: [22], CHECK: [23], RETURN: [23],
+      RESULTS: [25], FOR_CALL: [26], RUN: [27, 28], PUSH_OK: [29], CATCH: [30, 31, 32], PUSH_U: [35], THROW: [37] },
+  },
+};
 
 /* ------------------------------------------------------------------
    Mock tools: a JSON schema (what the model sees) + a function (what your app runs).
@@ -309,6 +365,11 @@ const think = (n = 60) => ({ type: "thinking", thinking: "", signature: `sig_syn
 const text = (t) => ({ type: "text", text: t });
 const use = (name, input) => ({ type: "tool_use", name, input });
 
+const LONG_ANSWER = "An agent loop works like this. Step 1: your app sends the full conversation and the tool definitions to the model. " +
+  "Step 2: the model either answers or asks for a tool. Step 3: your app runs the tool and sends the result back. " +
+  "Step 4: this repeats until the model signals it is finished. There are two safety rails you must always add: first, a hard limit on";
+const LONG_ANSWER_END = " the number of turns, time and money; second, explicit handling of every stop_reason, so a cut-off or refused answer is never mistaken for a finished one.";
+
 const SCENARIOS = [
   {
     id: "no-tools", name: "1 · Model answers directly (no tool)",
@@ -323,7 +384,7 @@ const SCENARIOS = [
     respond: (turn) => turn === 1
       ? { stop: "tool_use", content: [think(70), text("Let me check the current weather in Ljubljana."), use("get_weather", { city: "Ljubljana" })] }
       : { stop: "end_turn", content: [think(50), text("Yes, take an umbrella: it's 6 °C with light rain in Ljubljana right now (3.2 mm so far).")] },
-    recall: "Who actually executed get_weather: the model or your code? And what would break if line 8 (pushing the assistant message) were deleted?",
+    recall: "Who actually executed get_weather: the model or your code? And what would break if the line that pushes the assistant message were deleted?",
   },
   {
     id: "parallel", name: "3 · Parallel tool calls",
@@ -349,6 +410,15 @@ const SCENARIOS = [
       use("get_local_time", { city: "Tokyo" })] }),
     recall: "Why does each extra turn cost MORE input tokens than the one before it? What else besides MAX_TURNS would you cap in production?",
   },
+  {
+    id: "max-tokens", name: "6 · Cut off by max_tokens (try v1 and v2)",
+    prompt: "Explain step by step how an agent loop works, and which safety rails it needs.", maxTurns: 5,
+    maxTokens: 400, maxTokensCap: 1600,
+    respond: (turn, ctx, maxTokens) => maxTokens < 800
+      ? { stop: "max_tokens", usageOut: maxTokens, content: [think(250), text(LONG_ANSWER)] }
+      : { stop: "end_turn", content: [think(250), text(LONG_ANSWER + LONG_ANSWER_END)] },
+    recall: "Run this scenario with v1, then v2. Why did v1 report success? What did v2's retry cost you, and what is another valid way to handle max_tokens?",
+  },
 ];
 
 /* ------------------------------------------------------------------
@@ -360,18 +430,35 @@ const clean = (blocks) => blocks.map(({ _hiddenTokens, ...b }) => b);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const j = (o) => esc(JSON.stringify(o));
 
-function simulate(sc) {
+function simulate(sc, ver) {
+  const { L } = VERSIONS[ver];
+  const v2 = ver === "v2";
   const frames = [], trace = [], seen = new Set(), ctx = {};
   const tools = Object.values(TOOLS).map((t) => t.schema);
   const messages = [];
-  let tokIn = 0, tokOut = 0, modelCalls = 0, toolCalls = 0, idn = 0;
-  const vars = { turn: "—", MAX_TURNS: sc.maxTurns, "messages.length": 0, "response.stop_reason": "—", call: "—", "results.length": "—", "tokens (in/out)": "0 / 0" };
+  const MAXT = sc.maxTokens ?? 16000, CAP = sc.maxTokensCap ?? 64000;
+  const mtKey = v2 ? "maxTokens" : "MAX_TOKENS";
+  let maxTokens = MAXT, tokIn = 0, tokOut = 0, modelCalls = 0, toolCalls = 0, idn = 0;
+  const vars = { turn: "—", MAX_TURNS: sc.maxTurns, [mtKey]: MAXT, "messages.length": 0, "response.stop_reason": "—", call: "—", "results.length": "—", "tokens (in/out)": "0 / 0" };
   const once = (key, html) => (seen.has(key) ? "" : (seen.add(key), `<div class="insight">💡 ${html}</div>`));
   const add = (f) => {
     vars["tokens (in/out)"] = `${tokIn} / ${tokOut}`;
     frames.push({ ...f, messages: structuredClone(messages), vars: { ...vars }, traceLen: trace.length });
   };
   const stats = () => `${modelCalls} model call${modelCalls === 1 ? "" : "s"}, ${toolCalls} tool call${toolCalls === 1 ? "" : "s"}, ${tokIn} input + ${tokOut} output tokens (simulated).`;
+  const recall = `<div class="recall">🧠 <b>Check yourself:</b> ${sc.recall}</div>`;
+  const finalText = (resp) => resp.content.filter((b) => b.type === "text").map((b) => b.text).join(" ");
+  const doneOk = (lines, resp) => {
+    trace.push({ c: "o", s: `✓ done    ${stats()}` });
+    add({ lines, active: ["app"], done: "ok", tab: "trace", title: "Done ✅",
+      explain: `<div class="final"><b>Final answer:</b> ${esc(finalText(resp))}</div><p class="small">${stats()}</p>${recall}` });
+  };
+  const doneFail = (lines, title, msg) => {
+    trace.push({ c: "e", s: `✗ failed  ${msg}   ${stats()}` });
+    add({ lines, active: ["app"], done: "fail", tab: "trace", title,
+      explain: `<div class="final bad"><b>${esc(msg)}</b></div>
+        <p>The loop failed <b>loudly</b>: the caller gets an error it can show, retry or log, instead of a wrong answer that looks right.</p><p class="small">${stats()}</p>${recall}` });
+  };
 
   add({ lines: L.TOOLS, active: ["tools"], tab: "tools", title: "Declare the tools",
     explain: `<p>A tool is just a JSON description: a <code>name</code>, a <code>description</code> and an <code>input_schema</code>. That's all the model ever sees. Your function code never leaves your machine.</p>
@@ -381,7 +468,8 @@ function simulate(sc) {
   vars["messages.length"] = 1;
   add({ lines: L.MSGS, active: ["app"], tab: "messages", newMsg: 0, title: "Start the conversation",
     explain: `<p>The user's request: <code>${esc(sc.prompt)}</code></p>
-      <p><code>messages</code> is a plain array in <b>your</b> program, and it is the agent's entire short-term memory. There is no hidden state anywhere else. If something isn't in this array, the model doesn't know it.</p>` });
+      <p><code>messages</code> is a plain array in <b>your</b> program, and it is the agent's entire short-term memory. There is no hidden state anywhere else. If something isn't in this array, the model doesn't know it.</p>
+      ${v2 ? `<p><code>maxTokens</code> starts at ${MAXT}. It's a variable now, because this version may raise it when a reply gets cut off.</p>` : ""}` });
 
   for (let turn = 1; turn <= sc.maxTurns; turn++) {
     Object.assign(vars, { turn, "response.stop_reason": "—", call: "—", "results.length": "—" });
@@ -390,55 +478,105 @@ function simulate(sc) {
         ? `<p>Enter the loop. Note the hard cap: <code>turn &lt;= MAX_TURNS</code>.</p>${once("cap", "The model never decides when the loop stops. Your code does. Without a cap, a model that keeps asking for tools would run (and bill you) forever.")}`
         : `<p>Back to the top of the loop. Everything that happened so far is in <code>messages</code> (${messages.length} items), and all of it gets sent again.</p>` });
 
-    const body = { model: MODEL, max_tokens: 16000, tools, messages: structuredClone(messages) };
+    const body = { model: MODEL, max_tokens: maxTokens, tools, messages: structuredClone(messages) };
     const inTok = est(body);
-    trace.push({ c: "m", s: `→ model   turn ${turn}   POST /v1/messages   (${messages.length} messages, ~${inTok} input tokens)` });
+    trace.push({ c: "m", s: `→ model   turn ${turn}   POST /v1/messages   (${messages.length} messages, ~${inTok} input tokens, max_tokens=${maxTokens})` });
     add({ lines: L.POST, active: ["app", "model"], flow: { lane: "model", dir: "right", label: "POST /v1/messages" }, tab: "http",
       http: { kind: "request", body }, title: "Send the WHOLE conversation to the model",
       explain: `<p>The model API is <b>stateless</b>: it remembers nothing between calls. So every turn you send model + tools + the <i>entire</i> <code>messages</code> array.</p>
-        ${turn > 1 ? `<p>Look at the request: it contains turn ${turn - 1} again, plus the new tool results. ~${inTok} input tokens now.</p>` : ""}
+        ${turn > 1 ? `<p>Look at the request: everything from the earlier turns is in it again. ~${inTok} input tokens now.</p>` : ""}
         ${once("stateless", "This is the most important fact in agent engineering: the conversation lives in YOUR app, not in the model. Memory, context limits, compaction, sessions and so on are all about managing this one array.")}` });
 
-    const r = sc.respond(turn, ctx);
+    const r = sc.respond(turn, ctx, maxTokens);
     const content = r.content.map((b) => (b.type === "tool_use" ? { type: "tool_use", id: `toolu_sim_${String(++idn).padStart(2, "0")}`, name: b.name, input: b.input } : b));
     const hidden = content.reduce((n, b) => n + (b._hiddenTokens || 0), 0);
-    const outTok = est(clean(content)) + hidden;
+    const outTok = r.usageOut ?? est(clean(content)) + hidden;
     tokIn += inTok; tokOut += outTok; modelCalls++;
-    const response = { id: `msg_sim_${String(turn).padStart(2, "0")}`, type: "message", role: "assistant", model: MODEL,
+    const response = { id: `msg_sim_${String(modelCalls).padStart(2, "0")}`, type: "message", role: "assistant", model: MODEL,
       content: clean(content), stop_reason: r.stop, stop_sequence: null, usage: { input_tokens: inTok, output_tokens: outTok } };
     vars["response.stop_reason"] = r.stop;
     const uses = response.content.filter((b) => b.type === "tool_use");
-    trace.push({ c: "m", s: `← model   stop_reason=${r.stop}${uses.length ? `   tool_use × ${uses.length}` : ""}   (${outTok} output tokens)` });
+    trace.push({ c: r.stop === "max_tokens" ? "e" : "m", s: `← model   stop_reason=${r.stop}${uses.length ? `   tool_use × ${uses.length}` : ""}   (${outTok} output tokens)` });
     let what;
     if (r.stop === "tool_use") {
       what = `<p>The model did <b>not</b> run anything. It returned ${uses.length > 1 ? `<b>${uses.length}</b> <code>tool_use</code> blocks` : "a <code>tool_use</code> block"}, which is a <i>request</i>: ${uses.map((u) => `<code>${esc(u.name)}(${j(u.input)})</code>`).join(" and ")}.</p>
         <p>Each request has an <code>id</code> (${uses.map((u) => `<code>${u.id}</code>`).join(", ")}). Your result must quote it back.</p>
         ${uses.length > 1 ? once("parallel", "Several tool_use blocks in one response = <b>parallel tool calls</b>. The model asked for all of them at once because they don't depend on each other.") : ""}`;
+    } else if (r.stop === "max_tokens") {
+      what = `<p><code>max_tokens</code> means the model ran out of room. <code>output_tokens</code> is <b>${outTok}</b>, exactly the limit we sent. The text stops mid-sentence: <i>"…${esc(finalText(response).slice(-40))}"</i>.</p>
+        <p>This is <b>not</b> a finished answer, even though it looks like plain text.</p>`;
     } else {
       what = `<p><code>end_turn</code> means the model is finished and the text is its final answer.</p>`;
     }
-    add({ lines: L.POST, active: ["app", "model"], flow: { lane: "model", dir: "left", label: `200 · stop_reason: ${r.stop}` }, tab: "http",
+    add({ lines: L.POST, active: ["app", "model"], flow: { lane: "model", dir: "left", label: `200 · stop_reason: ${r.stop}`, err: r.stop === "max_tokens" }, tab: "http",
       http: { kind: "response", body: response }, title: `Model replies: stop_reason = "${r.stop}"`,
-      explain: what + once("thinking", `The first block is <code>thinking</code> with empty text. This model always thinks first. You're billed for it (that's part of <code>output_tokens</code>), but the reasoning text is hidden by default. You still have to send this block back <b>unchanged</b>, which is why line 8 pushes the whole <code>content</code> array, not just the text.`) });
+      explain: what + once("thinking", `The first block is <code>thinking</code> with empty text. This model always thinks first. You're billed for it (that's part of <code>output_tokens</code>), but the reasoning text is hidden by default. You still have to send this block back <b>unchanged</b>, which is why the loop pushes the whole <code>content</code> array, not just the text.`) });
 
-    messages.push({ role: "assistant", content: clean(content) });
-    vars["messages.length"] = messages.length;
-    add({ lines: L.PUSH_A, active: ["app"], tab: "messages", newMsg: messages.length - 1, title: "Remember what the model said",
-      explain: `<p>Append the assistant's full <code>content</code> (every block) to <code>messages</code>.</p>
-        ${once("pushA", "Forget this line and the next request would contain tool results for a call the model never made. The API rejects that with a 400 error. You are the one keeping the transcript consistent.")}` });
+    const pushAssistant = () => {
+      messages.push({ role: "assistant", content: clean(content) });
+      vars["messages.length"] = messages.length;
+      add({ lines: L.PUSH_A, active: ["app"], tab: "messages", newMsg: messages.length - 1, title: "Remember what the model said",
+        explain: `<p>Append the assistant's full <code>content</code> (every block) to <code>messages</code>.</p>
+          ${once("pushA", "Forget this line and the next request would contain tool results for a call the model never made. The API rejects that with a 400 error. You are the one keeping the transcript consistent.")}` });
+    };
 
-    const cont = r.stop === "tool_use";
-    add({ lines: L.CHECK, active: ["app"], title: `stop_reason is "${r.stop}" → ${cont ? "keep going" : "exit the loop"}`,
-      explain: `<p>${cont ? "The model wants tools, so we have work to do." : "No more tool requests, so we're done."}</p>
-        ${once("check", "This one <code>if</code> is the heart of the loop. The model <i>signals</i> through <code>stop_reason</code>, and your code <i>decides</i> what happens next. Other values you'll meet later: <code>max_tokens</code> (cut off), <code>refusal</code>, <code>pause_turn</code>.")}` });
-
-    if (!cont) {
-      const answer = response.content.filter((b) => b.type === "text").map((b) => b.text).join(" ");
-      trace.push({ c: "o", s: `✓ done    ${stats()}` });
-      add({ lines: L.RETURN, active: ["app"], done: "ok", tab: "trace", title: "Done ✅",
-        explain: `<div class="final"><b>Final answer:</b> ${esc(answer)}</div><p class="small">${stats()}</p>
-          <div class="recall">🧠 <b>Check yourself:</b> ${sc.recall}</div>` });
-      return { frames, trace };
+    if (!v2) {
+      // ---- v1: "anything that isn't tool_use = done"
+      pushAssistant();
+      const cont = r.stop === "tool_use";
+      const bug = !cont && r.stop !== "end_turn";
+      add({ lines: L.CHECK, active: ["app"], title: `stop_reason is "${r.stop}" → ${cont ? "keep going" : "exit the loop"}${bug ? " 🐞" : ""}`,
+        explain: bug
+          ? `<p><code>"${r.stop}" !== "tool_use"</code> is <b>true</b>, so the loop exits. This loop only knows two cases: "tool_use" and "everything else = done".</p>`
+          : `<p>${cont ? "The model wants tools, so we have work to do." : "No more tool requests, so we're done."}</p>
+            ${once("check", "This one <code>if</code> is the heart of the loop. The model <i>signals</i> through <code>stop_reason</code>, and your code <i>decides</i> what happens next. Other values exist: <code>max_tokens</code> (cut off), <code>refusal</code>, <code>pause_turn</code>. This loop treats all of them as \"done\". Scenario 6 shows why that's a bug.")}` });
+      if (!cont) {
+        if (!bug) { doneOk(L.RETURN, response); return { frames, trace }; }
+        trace.push({ c: "o", s: `✓ done    ← reported as success, but stop_reason=${r.stop}  (silent bug)   ${stats()}` });
+        add({ lines: L.RETURN, active: ["app"], done: "bug", tab: "trace", title: "Done ✅ …or is it? 🐞",
+          explain: `<div class="final warn"><b>Returned as the final answer:</b> ${esc(finalText(response))}</div>
+            <p>The answer stops mid-sentence, but the loop returned it as if it were complete. No error, no warning, and the trace says ✓ done. Your user gets half an answer and your logs say success.</p>
+            <p>This is a <b>silent failure</b>, the worst kind: nobody notices until a user complains. Switch the loop to <b>v2</b> at the top and run this scenario again.</p>${recall}` });
+        return { frames, trace };
+      }
+    } else {
+      // ---- v2: switch over every stop_reason
+      if (r.stop === "max_tokens") {
+        add({ lines: L.SW_MAX, active: ["app"], title: `case "max_tokens": the reply was cut off`,
+          explain: `<p>We do <b>not</b> push this reply into <code>messages</code>. It's incomplete, and if it had been cut inside a <code>tool_use</code> block, the tool input would be broken JSON.</p>
+            ${once("mtOptions", "Three valid ways to handle a cut-off: <b>retry with more room</b> (what this loop does), <b>ask the model to continue</b> from where it stopped, or <b>fail clearly</b>. The only wrong option is pretending it finished.")}` });
+        if (maxTokens >= CAP) {
+          add({ lines: L.SW_CAP, active: ["app"], title: `maxTokens (${maxTokens}) has reached the cap (${CAP})`,
+            explain: `<p>We already raised the limit as far as we're willing to pay for. Time to stop.</p>` });
+          doneFail(L.SW_CAP, "Failed clearly ❌", `Cut off even at the cap (max_tokens=${maxTokens})`);
+          return { frames, trace };
+        }
+        add({ lines: L.SW_CAP, active: ["app"], title: `${maxTokens} < cap ${CAP} → a retry is allowed`,
+          explain: `<p>The cap stops the retries from escalating forever: one more guard rail your code owns, not the model.</p>` });
+        maxTokens *= 2;
+        vars[mtKey] = maxTokens;
+        add({ lines: L.SW_DOUBLE, active: ["app"], title: `Double the room: maxTokens = ${maxTokens}`,
+          explain: `<p>Next request will allow up to ${maxTokens} output tokens.</p>` });
+        trace.push({ c: "e", s: `↻ retry   cut off at max_tokens → retrying with max_tokens=${maxTokens}` });
+        add({ lines: L.SW_CONT, active: ["app"], tab: "trace", title: "continue → retry this step",
+          explain: `<p><code>continue</code> jumps back to the top of the loop and sends the same conversation again, this time with more room. The retry uses one of the <code>MAX_TURNS</code>.</p>
+            ${once("mtCost", `The ${outTok} cut-off output tokens are <b>paid for and thrown away</b>. That's the price of the retry strategy. Asking the model to continue instead would reuse them, but makes the code more complex.`)}` });
+        continue;
+      }
+      if (r.stop !== "end_turn" && r.stop !== "tool_use") {
+        const refusal = r.stop === "refusal";
+        add({ lines: refusal ? L.SW_REFUSAL : L.SW_DEFAULT, active: ["app"], title: refusal ? `case "refusal"` : `default: unknown stop_reason "${r.stop}"`,
+          explain: `<p>${refusal ? "The model declined." : "A value this code doesn't know."} Don't guess: throw.</p>` });
+        doneFail(refusal ? L.SW_REFUSAL : L.SW_DEFAULT, "Failed clearly ❌", refusal ? "Model refused" : `Unhandled stop_reason: ${r.stop}`);
+        return { frames, trace };
+      }
+      add({ lines: L.SW_OK, active: ["app"], title: `case "${r.stop}": normal, carry on`,
+        explain: `<p>A known, normal value, so we <code>break</code> out of the switch and continue below.</p>
+          ${once("switch", "Notice the shape: every <code>stop_reason</code> has its own branch, and anything unknown hits <code>default</code> and throws. A new value the API adds next year fails loudly instead of being silently treated as \"done\".")}` });
+      pushAssistant();
+      if (r.stop === "end_turn") { doneOk(L.RETURN, response); return { frames, trace }; }
+      add({ lines: L.CHECK, active: ["app"], title: `stop_reason is "tool_use" → run the tools`,
+        explain: `<p>Not <code>end_turn</code>, so the model is waiting for tool results.</p>` });
     }
 
     const results = [];
@@ -491,7 +629,7 @@ function simulate(sc) {
     explain: `<div class="final bad"><b>The loop gave up after ${sc.maxTurns} turns.</b> The model would have happily kept going.</div>
       <p>A model can't "wait". Every check is another full API call with the entire, growing history. ${stats()}</p>
       ${once("runaway", "In production you also cap time and money, and you return a clear failure state (\"gave up: turn limit\") instead of crashing or returning garbage.")}
-      <div class="recall">🧠 <b>Check yourself:</b> ${sc.recall}</div>` });
+      ${recall}` });
   return { frames, trace };
 }
 
@@ -499,7 +637,7 @@ function simulate(sc) {
    Rendering
 ------------------------------------------------------------------- */
 const $ = (id) => document.getElementById(id);
-let frames = [], idx = 0, timer = null, tab = "tools", scenario = SCENARIOS[0];
+let frames = [], idx = 0, timer = null, tab = "tools", scenario = SCENARIOS[0], version = "v1";
 
 function hlJSON(obj) {
   return esc(JSON.stringify(obj, null, 2)).replace(
@@ -518,7 +656,7 @@ function hlCode(line) {
 }
 
 function renderCode(f) {
-  $("code").innerHTML = CODE.map((line, i) =>
+  $("code").innerHTML = VERSIONS[version].code.map((line, i) =>
     `<div class="ln${f.lines.includes(i) ? " hl" : ""}"><span class="no">${i + 1}</span><span class="src">${hlCode(line) || " "}</span></div>`).join("");
   const el = $("code").querySelector(".hl");
   if (el) el.scrollIntoView({ block: "nearest" });
@@ -596,7 +734,7 @@ let simTrace = [];
 function load(sc) {
   stop();
   scenario = sc;
-  ({ frames, trace: simTrace } = simulate(sc));
+  ({ frames, trace: simTrace } = simulate(sc, version));
   idx = 0;
   tab = frames[0].tab || "tools";
   $("scrub").max = frames.length - 1;
@@ -605,6 +743,7 @@ function load(sc) {
 function render() {
   const f = frames[idx];
   if ($("follow").checked && f.tab) tab = f.tab;
+  $("vername").textContent = version;
   renderCode(f); renderVars(f); renderDiagram(f); renderExplain(f); renderTab(f);
   $("stepcount").textContent = `step ${idx + 1} / ${frames.length}`;
   $("scrub").value = idx;
@@ -624,6 +763,7 @@ function run() {
 
 $("scenario").innerHTML = SCENARIOS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
 $("scenario").onchange = (e) => load(SCENARIOS.find((s) => s.id === e.target.value));
+$("version").onchange = (e) => { version = e.target.value; load(scenario); };
 $("b-step").onclick = () => { stop(); go(idx + 1); };
 $("b-back").onclick = () => { stop(); go(idx - 1); };
 $("b-reset").onclick = () => { stop(); go(0); };

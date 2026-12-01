@@ -32,7 +32,15 @@ Evidence that would change my mind: any behaviour that requires state or control
 
 ## Reproduction
 
-_TBD_ — will include commands and `ANTHROPIC_API_KEY=<your-key>`-style placeholders.
+**Simulated (no key, no cost):** open `simulator/index.html` and step through the 5 scenarios. The model is scripted and the request/response JSON uses the Anthropic Messages API format.
+
+**Live (real models via OpenRouter, OpenAI Chat Completions format):** same 5 tasks, same mock tools, deterministic checks. Set `OPENROUTER_API_KEY=<your-key>` in `.env`, then:
+
+```bash
+node experiments/001-raw-agent-loop/live/run.mjs --models <openrouter-model-id> --repeat 3 --budget 1
+```
+
+`--dry-run --models fake/scripted` tests the harness with no network calls. Results go to `benchmarks/runs.jsonl` and `benchmarks/model-scoreboard.md` (see `benchmarks/README.md`).
 
 ## Metrics
 

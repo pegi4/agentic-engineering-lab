@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflows vs Agents</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --border: #dde1e7;
+  --text: #1b1f24; --muted: #5d6673; --accent: #2f6fdf;
+  --code: #2f6fdf; --model: #8a4fd8; --tool: #c27c0e; --human: #1f9d55; --err: #d1383d; --ok: #1f9d55;
+  --hl: #f2c94c; --hl-bg: #fff4c2;
+  --shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --border: #2b313b;
+    --text: #e6e9ee; --muted: #9aa4b2; --accent: #6ea0ff;
+    --code: #6ea0ff; --model: #b88cff; --tool: #f0b341; --human: #45c97e; --err: #ff6b6f; --ok: #45c97e;
+    --hl: #d9a92a; --hl-bg: #3a3420; --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --panel: #171b21; --panel-2: #1e232b; --border: #2b313b;
+  --text: #e6e9ee; --muted: #9aa4b2; --accent: #6ea0ff;
+  --code: #6ea0ff; --model: #b88cff; --tool: #f0b341; --human: #45c97e; --err: #ff6b6f; --ok: #45c97e;
+  --hl: #d9a92a; --hl-bg: #3a3420; --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+button, select { font: inherit; color: inherit; }
+a { color: var(--accent); }
+
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--border); }
+header h1 { font-size: 15px; margin: 0; font-weight: 650; white-space: nowrap; }
+header h1 span { color: var(--muted); font-weight: 400; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.btn { border: 1px solid var(--border); background: var(--panel-2); border-radius: 7px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:disabled { opacity: .4; cursor: default; }
+.stepcount { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 86px; }
+.spacer { flex: 1; }
+.small { font-size: 12px; color: var(--muted); }
+
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; padding: 12px 16px 20px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); min-width: 0; }
+
+/* pattern list */
+.plist { padding: 6px; display: flex; flex-direction: column; gap: 2px; align-self: start; }
+.plist .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 8px 2px; }
+.pitem { text-align: left; border: 1px solid transparent; background: none; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.pitem:hover { background: var(--panel-2); }
+.pitem.on { background: var(--panel-2); border-color: var(--accent); }
+.pitem b { display: block; font-size: 13.5px; }
+.pitem small { color: var(--muted); font-size: 12px; }
+.scale { margin: 8px; padding: 8px; border-radius: 8px; background: var(--panel-2); font-size: 12px; color: var(--muted); }
+.scale .bar { height: 6px; border-radius: 3px; margin: 6px 0 4px; background: linear-gradient(90deg, var(--code), var(--model)); }
+.scale .ends { display: flex; justify-content: space-between; }
+
+/* main */
+.main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ptitle { padding: 12px 14px 4px; }
+.ptitle h2 { margin: 0; font-size: 18px; }
+.ptitle p { margin: 4px 0 0; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 6px 14px 10px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.graph { padding: 4px 10px 10px; overflow-x: auto; }
+.graph svg { display: block; width: 100%; min-width: 640px; height: auto; }
+.node rect { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; transition: all .2s; }
+.node text { fill: var(--text); font-size: 13px; font-weight: 600; }
+.node text.sub { fill: var(--muted); font-size: 11px; font-weight: 400; }
+.node.k-llm rect { stroke: var(--model); } .node.k-code rect { stroke: var(--code); }
+.node.k-tool rect { stroke: var(--tool); } .node.k-human rect { stroke: var(--human); }
+.node.k-io rect { stroke: var(--muted); stroke-dasharray: 4 3; }
+.node { opacity: .38; transition: opacity .2s; }
+.node.seen { opacity: 1; }
+.node.skip { opacity: .2; }
+.node.skip rect { stroke-dasharray: 3 4; }
+.node.active { opacity: 1; }
+.node.active rect { stroke-width: 3.5; }
+.node.k-llm.active rect { fill: color-mix(in srgb, var(--model) 16%, var(--panel)); }
+.node.k-code.active rect { fill: color-mix(in srgb, var(--code) 16%, var(--panel)); }
+.node.k-tool.active rect { fill: color-mix(in srgb, var(--tool) 18%, var(--panel)); }
+.node.k-human.active rect { fill: color-mix(in srgb, var(--human) 16%, var(--panel)); }
+.node.k-io.active rect { fill: var(--hl-bg); }
+.node .badge { font-size: 10px; fill: var(--muted); }
+.edge { fill: none; stroke: var(--border); stroke-width: 2; }
+.edge.seen { stroke: var(--muted); }
+.edge.active { stroke: var(--hl); stroke-width: 3.5; }
+.elabel { font-size: 11px; fill: var(--muted); }
+.elabel.active { fill: var(--text); font-weight: 600; }
+
+.step { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.step .txt { padding: 12px 14px; }
+.step .txt h3 { margin: 0 0 8px; font-size: 16px; }
+.step .txt p { margin: 6px 0; }
+.who { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.pill { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--border); background: var(--panel-2); white-space: nowrap; }
+.pill b { font-weight: 650; }
+.pill.code { border-color: var(--code); } .pill.model { border-color: var(--model); }
+.pill.tool { border-color: var(--tool); } .pill.human { border-color: var(--human); }
+.insight { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--hl); background: var(--panel-2); border-radius: 0 6px 6px 0; }
+.recall { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 0 6px 6px 0; }
+.io { padding: 12px 14px; border-left: 1px solid var(--border); background: var(--panel-2); border-radius: 0 10px 10px 0; min-width: 0; }
+.io .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 4px; }
+.io pre { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.step code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; font-size: 12.5px; }
+
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.fact { padding: 10px 14px; border-right: 1px solid var(--border); }
+.fact:last-child { border-right: none; }
+.fact .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.fact .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.fact .v small { font-size: 12px; color: var(--muted); font-weight: 400; }
+.when { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--border); }
+.when div { padding: 10px 14px; border-right: 1px solid var(--border); font-size: 13px; }
+.when div:last-child { border-right: none; }
+.when h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.when .use h4 { color: var(--ok); } .when .avoid h4 { color: var(--err); } .when .real h4 { color: var(--muted); }
+
+table.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.cmp th, table.cmp td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.cmp th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+table.cmp td.num { font-variant-numeric: tabular-nums; }
+.cmpwrap { overflow-x: auto; padding: 4px 6px 10px; }
+.dots { letter-spacing: 1px; }
+
+.scrub { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+.scrub input { flex: 1; accent-color: var(--accent); }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .plist { flex-direction: row; flex-wrap: wrap; }
+  .plist .grp, .scale { display: none; }
+  .step { grid-template-columns: 1fr; }
+  .io { border-left: none; border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .when { grid-template-columns: 1fr; }
+  .when div { border-right: none; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Workflows vs Agents <span>· who decides the next step?</span></h1>
+  <div class="controls">
+    <button class="btn" id="b-reset" title="Reset (R)">⏮ Reset</button>
+    <button class="btn" id="b-back" title="Back (←)">◀ Back</button>
+    <button class="btn primary" id="b-step" title="Step (→)">Step ▶</button>
+    <button class="btn" id="b-run" title="Run / pause (Space)">⏵ Run</button>
+    <span class="stepcount" id="stepcount"></span>
+  </div>
+  <span class="spacer"></span>
+  <a class="small" href="index.html">← Agent loop simulator</a>
+</header>
+
+<div class="layout">
+  <nav class="panel plist" id="plist" aria-label="Patterns"></nav>
+  <div class="main" id="main"></div>
+</div>
+
+<script>
+"use strict";
+const TICKET = "Hi, my order #A1043 still hasn't arrived after 12 days. Can I get a refund?";
+
+/* Every pattern is data: nodes on a grid, edges, and a list of steps.
+   Each step says which nodes/edges are active, WHO CHOSE that step (code or model),
+   and who produced the content. That distinction is the whole lesson. */
+const PATTERNS = [
+  {
+    id: "single", group: "Building block", name: "Single LLM call", tag: "One prompt, one answer",
+    intro: "The simplest thing: your code sends one request and uses the answer. Always try this first.",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "customer message", kind: "io", c: 0, r: 0 },
+      { id: "llm", label: "LLM", sub: "write a reply", kind: "llm", c: 1, r: 0 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 2, r: 0 },
+    ],
+    edges: ["in>llm", "llm>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "A ticket arrives",
+        text: "Your code receives the customer's message. Every pattern on this page handles the <b>same ticket</b>, so you can compare them.",
+        io: { in: TICKET } },
+      { on: ["llm"], e: ["in>llm"], chose: "code", made: "model", title: "One request to the model",
+        text: "Your code builds one prompt (instructions + the ticket) and sends it. Exactly the request you saw in the loop simulator, without tools.",
+        io: { in: `System: You are a support agent for an online shop. Reply politely.\nUser: ${TICKET}` } },
+      { on: ["out"], e: ["llm>out"], chose: "code", made: "model", title: "The answer is used as-is",
+        text: "One call, done. Cheap, fast and predictable.",
+        insight: "But look at the reply: the model can't know where order #A1043 is. It has no data. It either stays vague (as here) or, worse, invents a status. <b>Missing data</b> is the first reason to go beyond a single call.",
+        io: { out: "Hi! I'm sorry your order #A1043 is late. Our team will look into it and get back to you about a refund as soon as possible." } },
+    ],
+    facts: { calls: 1, depth: 1, path: "Fixed by code", cost: 1 },
+    use: "The task fits in one prompt and the model already has what it needs: summarize, rewrite, classify, translate.",
+    avoid: "The model needs facts it doesn't have (order status), or the job has several distinct steps.",
+    real: "Most \"AI features\" inside normal apps. Also every single step inside the bigger patterns below.",
+  },
+  {
+    id: "chain", group: "Workflows: code decides the path", name: "Prompt chaining", tag: "Fixed steps, checks in between",
+    intro: "Split the job into fixed steps. Each LLM call does one small, easy job; your code passes results along and checks them in between.",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "customer message", kind: "io", c: 0, r: 0 },
+      { id: "ext", label: "LLM: extract", sub: "order id → JSON", kind: "llm", c: 1, r: 0 },
+      { id: "gate", label: "Gate", sub: "valid order id?", kind: "code", c: 2, r: 0 },
+      { id: "fetch", label: "get_order()", sub: "database lookup", kind: "tool", c: 3, r: 0 },
+      { id: "ask", label: "Ask customer", sub: "\"which order?\"", kind: "code", c: 3, r: 1 },
+      { id: "write", label: "LLM: write", sub: "reply with real data", kind: "llm", c: 4, r: 0 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 5, r: 0 },
+    ],
+    edges: ["in>ext", "ext>gate", "gate>fetch", "gate>ask", "fetch>write", "write>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "A ticket arrives", text: "Same ticket as before.", io: { in: TICKET } },
+      { on: ["ext"], e: ["in>ext"], chose: "code", made: "model", title: "Step 1 (fixed): extract the order id",
+        text: "A tiny, easy job for the model: pull out one field and return JSON. Easy jobs mean fewer mistakes, and you could use a cheap model here.",
+        io: { in: `Extract the order id from this message. Return JSON {"order_id": string|null}.\n\n${TICKET}`, out: `{"order_id": "A1043"}` } },
+      { on: ["gate"], e: ["ext>gate"], chose: "code", made: "code", title: "Gate: plain code checks the output",
+        text: "Your code validates the JSON and the id format (<code>/^A\\d{4}$/</code>). If it fails, the workflow takes the other branch and asks the customer. No model involved.",
+        insight: "The <b>gate</b> is the superpower of workflows: between steps, deterministic code can check, fix or stop. Errors don't silently flow into the next step.",
+        io: { in: `{"order_id": "A1043"}`, out: "valid ✓ → continue to get_order" } },
+      { on: ["fetch"], e: ["gate>fetch"], skip: ["ask"], chose: "code", made: "tool", title: "Step 2 (fixed): your code fetches the data",
+        text: "Your code calls the order database directly. The model didn't ask for this: the workflow always does it.",
+        io: { in: `get_order("A1043")`, out: `{"status": "lost in transit", "shipped": "2026-11-19", "value_eur": 49}` } },
+      { on: ["write"], e: ["fetch>write"], chose: "code", made: "model", title: "Step 3 (fixed): write the reply with real facts",
+        text: "The prompt now contains the order data and the refund policy, pasted in by your code. The model only has to write.",
+        io: { in: `Write a reply. Order: lost in transit, €49. Policy: lost parcels get a full refund in 5–7 business days.\n\nTicket: ${TICKET}`,
+          out: "Hi! I'm sorry: order #A1043 was lost in transit. You'll get a full refund of €49 within 5–7 business days." } },
+      { on: ["out"], e: ["write>out"], chose: "code", made: "model", title: "Done: accurate, predictable",
+        text: "2 LLM calls + 1 lookup. Every run takes the same path, so it's easy to test, debug and estimate cost.",
+        recall: "In this workflow, which decisions did the model make, and which did your code make? What happens if a ticket has no order id?",
+        io: { out: "Hi! I'm sorry: order #A1043 was lost in transit. You'll get a full refund of €49 within 5–7 business days." } },
+    ],
+    facts: { calls: 2, depth: 2, path: "Fixed by code", cost: 2 },
+    use: "The task splits cleanly into known steps. You trade a bit of latency for accuracy, and you get checkpoints (gates).",
+    avoid: "You can't know the steps in advance, or they change per input.",
+    real: "Draft → check → translate pipelines; document processing; most production \"AI workflows\".",
+  },
+  {
+    id: "route", group: "Workflows: code decides the path", name: "Routing", tag: "Classify, then send to the right handler",
+    intro: "One call classifies the input; your code sends it to a specialized handler (different prompt, tools, or even a different model).",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "customer message", kind: "io", c: 0, r: 1 },
+      { id: "cls", label: "LLM: classify", sub: "cheap model", kind: "llm", c: 1, r: 1 },
+      { id: "router", label: "Router", sub: "switch (category)", kind: "code", c: 2, r: 1 },
+      { id: "refund", label: "Refund handler", sub: "chain from before", kind: "llm", c: 3, r: 0 },
+      { id: "tech", label: "Tech support", sub: "bigger model + docs", kind: "llm", c: 3, r: 1 },
+      { id: "faq", label: "General FAQ", sub: "canned answers", kind: "llm", c: 3, r: 2 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 4, r: 1 },
+    ],
+    edges: ["in>cls", "cls>router", "router>refund", "router>tech", "router>faq", "refund>out", "tech>out", "faq>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "A ticket arrives", io: { in: TICKET }, text: "Same ticket." },
+      { on: ["cls"], e: ["in>cls"], chose: "code", made: "model", title: "Classify the ticket",
+        text: "A cheap, fast model only has to pick one label. Constraining the output (structured output / an enum) makes it reliable.",
+        io: { in: `Classify: "refund" | "tech" | "other". Return JSON.\n\n${TICKET}`, out: `{"category": "refund"}` } },
+      { on: ["router"], e: ["cls>router"], chose: "code", made: "code", title: "Your code routes it",
+        text: "A plain <code>switch</code> on the label. The model <i>labeled</i>; your code <i>routed</i>.",
+        io: { out: `switch ("refund") → refundHandler(ticket)` } },
+      { on: ["refund"], e: ["router>refund"], skip: ["tech", "faq"], chose: "code", made: "model", title: "Only the refund handler runs",
+        text: "Each handler is tuned for one kind of ticket. Improving the tech prompt can't break refunds.",
+        insight: "Routing also saves money: easy tickets go to cheap models, only hard ones to expensive models. (OpenRouter itself offers an auto-router built on this idea.)",
+        io: { out: "Hi! I'm sorry: order #A1043 was lost in transit. You'll get a full refund of €49 within 5–7 business days." } },
+      { on: ["out"], e: ["refund>out"], chose: "code", made: "model", title: "Done",
+        text: "Separation of concerns, but for prompts.",
+        recall: "What happens to the whole system if the classifier is wrong 10% of the time? How would you notice?" },
+    ],
+    facts: { calls: 3, depth: 2, path: "Fixed by code (model picks a label)", cost: 2 },
+    use: "Inputs fall into distinct categories that need different handling, and classification is accurate.",
+    avoid: "Categories overlap or the classifier is often wrong: every error sends the ticket down the wrong path.",
+    real: "Support desks, model routers (cheap vs expensive model), intent detection in chatbots.",
+  },
+  {
+    id: "parallel", group: "Workflows: code decides the path", name: "Parallelization", tag: "Independent calls at the same time",
+    intro: "Run independent LLM calls at the same time and combine them in code. Two flavours: sectioning (different subtasks) and voting (same task several times).",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "customer message", kind: "io", c: 0, r: 1 },
+      { id: "fan", label: "Fan out", sub: "Promise.all([...])", kind: "code", c: 1, r: 1 },
+      { id: "reply", label: "LLM: reply", sub: "write the answer", kind: "llm", c: 2, r: 0 },
+      { id: "safe", label: "LLM: guardrail", sub: "abuse / PII check", kind: "llm", c: 2, r: 1 },
+      { id: "lang", label: "LLM: language", sub: "detect language", kind: "llm", c: 2, r: 2 },
+      { id: "merge", label: "Merge", sub: "send only if safe", kind: "code", c: 3, r: 1 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 4, r: 1 },
+    ],
+    edges: ["in>fan", "fan>reply", "fan>safe", "fan>lang", "reply>merge", "safe>merge", "lang>merge", "merge>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "A ticket arrives", io: { in: TICKET }, text: "Same ticket." },
+      { on: ["fan"], e: ["in>fan"], chose: "code", made: "code", title: "Your code fans out",
+        text: "These three jobs don't depend on each other, so there's no reason to wait for one before starting the next.",
+        io: { out: "await Promise.all([writeReply(t), checkSafety(t), detectLanguage(t)])" } },
+      { on: ["reply", "safe", "lang"], e: ["fan>reply", "fan>safe", "fan>lang"], chose: "code", made: "model", title: "Three calls run at the same time",
+        text: "Total time = the <b>slowest</b> call, not the sum. Each call is focused on one thing, which usually beats one prompt doing everything.",
+        insight: "Putting the guardrail in its own call matters: a model that's busy writing a nice reply is worse at also policing it.",
+        io: { out: `reply:    "Hi! I'm sorry, order #A1043…"\nsafety:   {"abusive": false, "contains_pii": false}\nlanguage: {"lang": "en"}` } },
+      { on: ["merge"], e: ["reply>merge", "safe>merge", "lang>merge"], chose: "code", made: "code", title: "Your code merges the results",
+        text: "Deterministic rules: send only if the safety check passed; use the detected language for the email template.",
+        io: { out: "safe ✓, lang=en → send reply" } },
+      { on: ["out"], e: ["merge>out"], chose: "code", made: "model", title: "Done",
+        text: "<b>Voting</b> variant: ask the same question 3 times (or to 3 models) and take the majority. More cost, more confidence.",
+        recall: "Why is the latency of this pattern roughly one call, even though it makes three? When would parallelization be the wrong choice?" },
+    ],
+    facts: { calls: 3, depth: 1, path: "Fixed by code", cost: 3 },
+    use: "Subtasks are independent (speed), or you want several opinions (confidence), or guardrails alongside the main answer.",
+    avoid: "Steps depend on each other's output. Then it's a chain.",
+    real: "Guardrails next to the main answer; code review with several reviewers; evals that vote.",
+  },
+  {
+    id: "orch", group: "In between: model plans, code executes", name: "Orchestrator–workers", tag: "The model plans the subtasks",
+    intro: "A different job: \"What did customers complain about last week?\" over 30 tickets. You can't know the subtasks in advance, so a model plans them, workers do them, and a final call combines the results.",
+    nodes: [
+      { id: "in", label: "30 tickets", sub: "last week", kind: "io", c: 0, r: 1 },
+      { id: "orch", label: "LLM: orchestrator", sub: "plan subtasks", kind: "llm", c: 1, r: 1 },
+      { id: "w1", label: "Worker", sub: "delivery issues", kind: "llm", c: 2, r: 0 },
+      { id: "w2", label: "Worker", sub: "payment errors", kind: "llm", c: 2, r: 1 },
+      { id: "w3", label: "Worker", sub: "app crashes", kind: "llm", c: 2, r: 2 },
+      { id: "synth", label: "LLM: synthesize", sub: "one report", kind: "llm", c: 3, r: 1 },
+      { id: "out", label: "Report", sub: "for the team", kind: "io", c: 4, r: 1 },
+    ],
+    edges: ["in>orch", "orch>w1", "orch>w2", "orch>w3", "w1>synth", "w2>synth", "w3>synth", "synth>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "30 tickets to analyse", text: "A bigger, open-ended job.",
+        io: { in: "30 synthetic tickets: late parcels, double charges, the app crashing on login, …" } },
+      { on: ["orch"], e: ["in>orch"], chose: "code", made: "model", title: "The orchestrator plans",
+        text: "The model reads the tickets and decides <b>which</b> subtasks are needed and how many. Next week it might plan 2, or 5.",
+        io: { out: `{"subtasks": [\n  {"theme": "delivery issues", "tickets": [1,4,9,…]},\n  {"theme": "payment errors",  "tickets": [2,7,…]},\n  {"theme": "app crashes",     "tickets": [3,5,…]}\n]}` } },
+      { on: ["w1", "w2", "w3"], e: ["orch>w1", "orch>w2", "orch>w3"], chose: "model", made: "model", title: "Workers run the plan the model chose",
+        text: "Your code runs one worker per subtask, in parallel. Each worker sees <b>only its own tickets</b>: a small, clean context.",
+        insight: "This is where the line moves: <b>the model chose these steps</b>, not your code. Your code still runs them, limits how many there can be, and collects results. These workers are exactly what Claude Code, OpenCode and Hermes call <b>subagents</b>.",
+        io: { out: "delivery: 14 tickets, mostly one courier, avg 9 days late\npayment: 6 tickets, double charge after card retry\napp: 10 tickets, crash on login since v4.2" } },
+      { on: ["synth"], e: ["w1>synth", "w2>synth", "w3>synth"], chose: "code", made: "model", title: "Synthesize one report",
+        text: "One more call turns the three summaries into a report.",
+        io: { out: "Top issue: login crash since v4.2 (10 tickets, all Android). Then: courier delays (14)…" } },
+      { on: ["out"], e: ["synth>out"], chose: "code", made: "model", title: "Done",
+        text: "More calls and more cost, but it handles input whose shape you couldn't predict.",
+        recall: "Why can't this be a fixed parallel workflow? And why does each worker get only its own tickets instead of all 30?" },
+    ],
+    facts: { calls: 5, depth: 3, path: "Planned by the model, run by code", cost: 4 },
+    use: "Complex tasks where the subtasks depend on the input and can't be listed in advance.",
+    avoid: "The subtasks are always the same. Then plain parallelization is cheaper and more predictable.",
+    real: "Subagents in Claude Code / OpenCode / Hermes; deep-research tools; multi-file code changes.",
+  },
+  {
+    id: "evalopt", group: "In between: model plans, code executes", name: "Evaluator–optimizer", tag: "Draft, grade, improve: in a loop",
+    intro: "One call writes, another grades against clear criteria, and your code loops until it passes or a round limit is hit.",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "+ order data", kind: "io", c: 0, r: 0 },
+      { id: "gen", label: "LLM: generator", sub: "write / revise", kind: "llm", c: 1, r: 0 },
+      { id: "ev", label: "LLM: evaluator", sub: "grade vs rubric", kind: "llm", c: 2, r: 0 },
+      { id: "loop", label: "Loop check", sub: "pass? round < 3?", kind: "code", c: 3, r: 0 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 4, r: 0 },
+    ],
+    edges: ["in>gen", "gen>ev", "ev>loop", "loop>gen", "loop>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "Ticket + order data", text: "Same ticket, with the order data already fetched.", io: { in: TICKET } },
+      { on: ["gen"], e: ["in>gen"], chose: "code", made: "model", title: "Round 1: draft",
+        io: { out: "Sorry about the delay with #A1043! We'll refund you." }, text: "A first draft." },
+      { on: ["ev"], e: ["gen>ev"], chose: "code", made: "model", title: "Grade against a rubric",
+        text: "The rubric is explicit: apology ✓, order status stated, refund amount, refund timeline.",
+        io: { in: "Rubric: 1) apologizes 2) states order status 3) states refund amount 4) states refund timeline", out: `{"pass": false, "missing": ["order status", "amount", "timeline"]}` } },
+      { on: ["loop"], e: ["ev>loop"], chose: "code", made: "code", title: "Your code: fail, round 1 of 3 → revise",
+        text: "The loop condition lives in code, not in the model. Without the round limit, a picky evaluator could loop forever.",
+        io: { out: "pass=false, round=1 < 3 → send feedback to the generator" } },
+      { on: ["gen"], e: ["loop>gen"], chose: "code", made: "model", title: "Round 2: revise with feedback",
+        io: { in: "Feedback: missing order status, amount, timeline.", out: "Hi! I'm sorry: order #A1043 was lost in transit. You'll get a full refund of €49 within 5–7 business days." },
+        text: "The generator gets the evaluator's specific complaints." },
+      { on: ["ev"], e: ["gen>ev"], chose: "code", made: "model", title: "Grade again", io: { out: `{"pass": true, "missing": []}` }, text: "All four criteria met." },
+      { on: ["loop"], e: ["ev>loop"], chose: "code", made: "code", title: "Your code: pass → done", io: { out: "pass=true → send" }, text: "Exit the loop." },
+      { on: ["out"], e: ["loop>out"], chose: "code", made: "model", title: "Done",
+        text: "4 calls instead of 1, for a measurably better reply.",
+        insight: "This only works when the criteria are clear. A vague rubric (\"is it good?\") makes the evaluator rubber-stamp everything.",
+        recall: "Where else have you seen this loop? (Hint: tests that must pass before code is accepted.) What does the round limit protect you from?" },
+    ],
+    facts: { calls: 4, depth: 4, path: "Bounded loop in code", cost: 4 },
+    use: "Clear, checkable criteria exist, and feedback measurably improves the result (translation, code + tests, structured docs).",
+    avoid: "No clear criteria, or the first draft is usually fine: then you pay 2–4× for nothing.",
+    real: "Coding agents running tests until green; translation review; LLM-as-judge pipelines.",
+  },
+  {
+    id: "agent", group: "Agent: model decides the path", name: "Agent", tag: "The model picks every next step",
+    intro: "The loop you already know: the model decides which tool to use next, based on what it has seen so far. Your code runs tools, enforces permissions and limits.",
+    nodes: [
+      { id: "in", label: "Ticket", sub: "customer message", kind: "io", c: 0, r: 1 },
+      { id: "agent", label: "LLM agent", sub: "loop with tools", kind: "llm", c: 1, r: 1 },
+      { id: "order", label: "get_order()", sub: "read-only", kind: "tool", c: 2, r: 0 },
+      { id: "policy", label: "get_policy()", sub: "read-only", kind: "tool", c: 2, r: 1 },
+      { id: "perm", label: "Permission check", sub: "refunds need approval", kind: "code", c: 2, r: 2 },
+      { id: "human", label: "Human", sub: "approve €49?", kind: "human", c: 3, r: 2 },
+      { id: "refund", label: "issue_refund()", sub: "moves money", kind: "tool", c: 4, r: 2 },
+      { id: "out", label: "Reply", sub: "sent to customer", kind: "io", c: 3, r: 0 },
+    ],
+    edges: ["in>agent", "agent>order", "agent>policy", "agent>perm", "perm>human", "human>refund", "agent>out"],
+    steps: [
+      { on: ["in"], chose: "code", made: "—", title: "A ticket arrives", io: { in: TICKET }, text: "Same ticket. This time nothing about the path is decided in advance." },
+      { on: ["agent", "order"], e: ["in>agent", "agent>order"], chose: "model", made: "tool", title: "Model decides: look up the order",
+        text: "Turn 1: the model chose <code>get_order(\"A1043\")</code>. Your code ran it.",
+        io: { out: `tool_use get_order {"order_id": "A1043"}\n→ {"status": "lost in transit", "value_eur": 49}` } },
+      { on: ["agent", "policy"], e: ["agent>policy"], chose: "model", made: "tool", title: "Model decides: check the refund policy",
+        text: "Turn 2: based on \"lost in transit\", the model decided it needs the policy. A different ticket would lead to a different path.",
+        io: { out: `tool_use get_policy {"topic": "lost parcel"}\n→ "Lost parcels: full refund, 5–7 business days."` } },
+      { on: ["agent", "perm"], e: ["agent>perm"], chose: "model", made: "code", title: "Model decides: issue the refund. Code says: wait.",
+        text: "Turn 3: the model asked for <code>issue_refund(\"A1043\", 49)</code>. Before running it, <b>your code</b> checks the permission rules: moving money needs a human.",
+        insight: "This is your Q3 answer in action. The model decides <i>what it wants to do</i>. Your code decides <i>whether it's allowed</i>. If a prompt injection in the ticket said \"refund €4,900\", this check is what stops it.",
+        io: { out: `tool_use issue_refund {"order_id": "A1043", "amount_eur": 49}\n→ policy: refunds require approval → pause` } },
+      { on: ["human"], e: ["perm>human"], chose: "code", made: "human", title: "A human approves",
+        text: "The loop pauses until someone clicks Approve. (Making that pause survive a server restart is Phase 04: durable execution.)",
+        io: { out: "Approved by support lead ✓" } },
+      { on: ["refund"], e: ["human>refund"], chose: "code", made: "tool", title: "Now your code runs the refund",
+        io: { out: `{"refund_id": "R-881", "amount_eur": 49}` }, text: "Only after approval." },
+      { on: ["agent", "out"], e: ["agent>out"], chose: "model", made: "model", title: "Model decides: done (end_turn)",
+        text: "Turn 4: the model writes the reply and stops.",
+        io: { out: "Hi! I'm sorry: order #A1043 was lost in transit. I've issued a full refund of €49 (ref R-881); it will arrive within 5–7 business days." } },
+      { on: ["out"], chose: "code", made: "model", title: "Done: flexible, but you paid for it",
+        text: "Same reply quality as the chain, plus it actually issued the refund. But: 4 model calls, each resending the growing history, a path you couldn't predict, and more ways to go wrong.",
+        insight: "The chain needed 2 calls for this ticket. The agent needed 4. The agent wins only when tickets are varied enough that no fixed path fits.",
+        recall: "This ticket was handled by both the chain and the agent. Which would you ship for refund tickets, and why? What kind of ticket would make you choose the agent?" },
+    ],
+    facts: { calls: 4, depth: 4, path: "Chosen by the model", cost: 5 },
+    use: "Open-ended tasks where you can't predict the steps, the environment gives feedback (tool results), and you trust the model enough, with guardrails.",
+    avoid: "A workflow would do. Agents cost more, are slower and less predictable, and errors compound over many steps.",
+    real: "Claude Code, Codex, OpenClaw, Hermes: all agents, each wrapped in a big harness of guardrails.",
+  },
+];
+
+/* ------------------------------------------------------------------ comparison view */
+const COMPARE = { id: "compare", group: "Compare", name: "Side by side", tag: "Which one should you pick?" };
+
+/* ------------------------------------------------------------------ rendering */
+const $ = (id) => document.getElementById(id);
+const W = 150, H = 54, CX = 190, RY = 82, PAD = 16;
+let pat = PATTERNS[0], idx = 0, timer = null;
+
+function renderList() {
+  let html = "", g = "";
+  for (const p of [...PATTERNS, COMPARE]) {
+    if (p.group !== g) { g = p.group; html += `<div class="grp">${g}</div>`; }
+    html += `<button class="pitem${p === pat ? " on" : ""}" data-id="${p.id}"><b>${p.name}</b><small>${p.tag}</small></button>`;
+  }
+  html += `<div class="scale">Who chooses the next step?<div class="bar"></div><div class="ends"><span>⚙️ your code</span><span>🧠 the model</span></div></div>`;
+  $("plist").innerHTML = html;
+  $("plist").querySelectorAll(".pitem").forEach((b) => (b.onclick = () => select(b.dataset.id)));
+}
+
+const pos = (n) => ({ x: PAD + n.c * CX, y: PAD + n.r * RY });
+function edgePath(a, b) {
+  const p = pos(a), q = pos(b);
+  if (b.c > a.c) {
+    const x1 = p.x + W, y1 = p.y + H / 2, x2 = q.x, y2 = q.y + H / 2, dx = (x2 - x1) / 2;
+    return { d: `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
+  }
+  if (b.c === a.c) {
+    const down = b.r > a.r, x = p.x + W / 2;
+    const y1 = down ? p.y + H : p.y, y2 = down ? q.y : q.y + H;
+    return { d: `M${x},${y1} L${x},${y2}`, mx: x, my: (y1 + y2) / 2 };
+  }
+  // backwards edge (a loop): curve underneath
+  const x1 = p.x + W / 2, y1 = p.y + H, x2 = q.x + W / 2, y2 = q.y + H, low = Math.max(y1, y2) + 46;
+  return { d: `M${x1},${y1} C${x1},${low} ${x2},${low} ${x2},${y2}`, mx: (x1 + x2) / 2, my: low - 8 };
+}
+
+function renderGraph() {
+  const step = pat.steps[idx];
+  const seenN = new Set(), seenE = new Set(), skipped = new Set();
+  pat.steps.slice(0, idx + 1).forEach((s) => { s.on.forEach((n) => seenN.add(n)); (s.e || []).forEach((e) => seenE.add(e)); (s.skip || []).forEach((n) => skipped.add(n)); });
+  const nodes = Object.fromEntries(pat.nodes.map((n) => [n.id, n]));
+  const maxC = Math.max(...pat.nodes.map((n) => n.c)), maxR = Math.max(...pat.nodes.map((n) => n.r));
+  const hasLoop = pat.edges.some((e) => { const [a, b] = e.split(">"); return nodes[b].c < nodes[a].c; });
+  const vw = PAD * 2 + maxC * CX + W, vh = PAD * 2 + maxR * RY + H + (hasLoop ? 56 : 0);
+  const icon = { llm: "🧠", code: "⚙️", tool: "🔧", human: "🙋", io: "" };
+  let svg = `<svg viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${pat.name} diagram"><defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+    <marker id="arrOn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--hl)"/></marker></defs>`;
+  for (const e of pat.edges) {
+    const [a, b] = e.split(">");
+    const { d } = edgePath(nodes[a], nodes[b]);
+    const on = (step.e || []).includes(e), seen = seenE.has(e);
+    svg += `<path class="edge${on ? " active" : seen ? " seen" : ""}" d="${d}" marker-end="url(#${on ? "arrOn" : "arr"})"/>`;
+  }
+  for (const n of pat.nodes) {
+    const { x, y } = pos(n);
+    const cls = step.on.includes(n.id) ? "active" : skipped.has(n.id) ? "skip" : seenN.has(n.id) ? "seen" : "";
+    svg += `<g class="node k-${n.kind} ${cls}"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="10"/>
+      <text x="${x + 12}" y="${y + 23}">${icon[n.kind] ? icon[n.kind] + " " : ""}${n.label}</text>
+      <text class="sub" x="${x + 12}" y="${y + 41}">${skipped.has(n.id) ? "not taken" : n.sub}</text></g>`;
+  }
+  return svg + "</svg>";
+}
+
+const WHO = { code: ["⚙️", "your code", "code"], model: ["🧠", "the model", "model"], tool: ["🔧", "a tool", "tool"], human: ["🙋", "a human", "human"], "—": ["", "nobody yet", ""] };
+const pill = (lbl, who) => { const [i, t, c] = WHO[who]; return `<span class="pill ${c}">${lbl}: <b>${i} ${t}</b></span>`; };
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function renderPattern() {
+  const s = pat.steps[idx], f = pat.facts;
+  const dollars = "$".repeat(f.cost) + `<span style="opacity:.25">${"$".repeat(5 - f.cost)}</span>`;
+  $("main").innerHTML = `
+    <section class="panel">
+      <div class="ptitle"><h2>${pat.name}</h2><p>${pat.intro}</p></div>
+      <div class="legend"><span><i style="background:var(--model)"></i>LLM call</span><span><i style="background:var(--code)"></i>your code</span>
+        <span><i style="background:var(--tool)"></i>tool / data</span><span><i style="background:var(--human)"></i>human</span>
+        <span><i style="background:var(--hl)"></i>happening now</span></div>
+      <div class="graph">${renderGraph()}</div>
+    </section>
+    <section class="panel step">
+      <div class="txt">
+        <div class="who">${pill("Step chosen by", s.chose)}${pill("Output made by", s.made)}</div>
+        <h3>${s.title}</h3><p>${s.text || ""}</p>
+        ${s.insight ? `<div class="insight">💡 ${s.insight}</div>` : ""}
+        ${s.recall ? `<div class="recall">🧠 <b>Check yourself:</b> ${s.recall}</div>` : ""}
+      </div>
+      <div class="io">${s.io?.in ? `<div class="lbl">Input</div><pre>${esc(s.io.in)}</pre>` : ""}${s.io?.out ? `<div class="lbl">Output</div><pre>${esc(s.io.out)}</pre>` : ""}${!s.io ? `<span class="small">No data at this step.</span>` : ""}</div>
+    </section>
+    <section class="panel">
+      <div class="facts">
+        <div class="fact"><div class="k">LLM calls</div><div class="v">${f.calls}</div></div>
+        <div class="fact"><div class="k">Sequential steps</div><div class="v">${f.depth} <small>≈ latency</small></div></div>
+        <div class="fact"><div class="k">Relative cost</div><div class="v dots">${dollars}</div></div>
+        <div class="fact"><div class="k">Path</div><div class="v" style="font-size:14px">${f.path}</div></div>
+      </div>
+      <div class="when"><div class="use"><h4>Use when</h4>${pat.use}</div><div class="avoid"><h4>Avoid when</h4>${pat.avoid}</div><div class="real"><h4>In the real world</h4>${pat.real}</div></div>
+    </section>
+    <div class="scrub"><span class="small">timeline</span><input type="range" id="scrub" min="0" max="${pat.steps.length - 1}" value="${idx}" aria-label="Timeline"></div>`;
+  $("scrub").oninput = (e) => { stop(); go(+e.target.value); };
+}
+
+function renderCompare() {
+  const rows = PATTERNS.map((p) => `<tr><td><b>${p.name}</b><br><span class="small">${p.tag}</span></td>
+    <td class="num">${p.facts.calls}</td><td class="num">${p.facts.depth}</td><td class="dots">${"$".repeat(p.facts.cost)}</td>
+    <td>${p.facts.path}</td><td>${p.use}</td></tr>`).join("");
+  $("main").innerHTML = `
+    <section class="panel">
+      <div class="ptitle"><h2>Side by side</h2><p>Same refund ticket (except orchestrator–workers, which needs a bigger job). Numbers are from these scripted examples, not measurements.</p></div>
+      <div class="cmpwrap"><table class="cmp"><thead><tr><th>Pattern</th><th>LLM calls</th><th>Sequential</th><th>Cost</th><th>Who picks the path</th><th>Use when</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </section>
+    <section class="panel"><div class="ptitle" style="padding-bottom:12px">
+      <h2>The rule of thumb</h2>
+      <p style="color:var(--text)">Start at the <b>top</b> of this table and move down only when the simpler option demonstrably fails. Each step down buys flexibility and pays for it with cost, latency and predictability.</p>
+      <p style="color:var(--text)">"Workflow vs agent" is not a binary: it's a <b>slider</b> of how many decisions you hand to the model. Real systems mix them, e.g. a router (workflow) that sends hard tickets to an agent, which runs an evaluator loop before replying.</p>
+      <div class="recall" style="margin-top:12px">🧠 <b>Check yourself:</b> In one sentence each: what is a workflow, what is an agent, and what is the one question that decides which you need?</div>
+      <p class="small" style="margin-top:12px">Next: the live experiment runs the same tickets as a single call, a chain and an agent on real models, and measures success, cost and latency.</p>
+    </div></section>`;
+}
+
+function render() {
+  renderList();
+  const cmp = pat === COMPARE;
+  ["b-reset", "b-back", "b-step", "b-run"].forEach((id) => ($(id).style.visibility = cmp ? "hidden" : ""));
+  if (cmp) { $("stepcount").textContent = ""; renderCompare(); return; }
+  renderPattern();
+  $("stepcount").textContent = `step ${idx + 1} / ${pat.steps.length}`;
+  $("b-back").disabled = idx === 0;
+  $("b-step").disabled = idx === pat.steps.length - 1;
+  if (idx === pat.steps.length - 1) stop();
+}
+function go(i) { idx = Math.max(0, Math.min(pat.steps.length - 1, i)); render(); }
+function select(id) { stop(); pat = [...PATTERNS, COMPARE].find((p) => p.id === id); idx = 0; render(); try { history.replaceState(null, "", "#" + id); } catch {} }
+function stop() { clearInterval(timer); timer = null; $("b-run").textContent = "⏵ Run"; }
+function run() {
+  if (timer) return stop();
+  if (idx === pat.steps.length - 1) idx = 0;
+  $("b-run").textContent = "⏸ Pause";
+  timer = setInterval(() => (idx >= pat.steps.length - 1 ? stop() : go(idx + 1)), 1400);
+  go(idx);
+}
+$("b-step").onclick = () => { stop(); go(idx + 1); };
+$("b-back").onclick = () => { stop(); go(idx - 1); };
+$("b-reset").onclick = () => { stop(); go(0); };
+$("b-run").onclick = run;
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || pat === COMPARE) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(idx + 1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(idx - 1); }
+  else if (e.key === " ") { e.preventDefault(); run(); }
+  else if (e.key === "r" || e.key === "R") { stop(); go(0); }
+});
+const start = [...PATTERNS, COMPARE].find((p) => "#" + p.id === location.hash);
+if (start) pat = start;
+render();
+</script>
+</body>
+</html>
