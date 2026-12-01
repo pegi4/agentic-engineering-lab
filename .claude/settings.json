@@ -1,0 +1,8 @@
+{
+  "env": {
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": false
+  }
+}

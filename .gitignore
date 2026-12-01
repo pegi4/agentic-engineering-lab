@@ -1,0 +1,35 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Local, unreviewed run output (commit curated synthetic traces explicitly)
+traces/local/
+*.log
+
+# Node / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+
+# .NET / C#
+bin/
+obj/
+*.user
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Private notes that must never be published
+private/
+journal/private/
