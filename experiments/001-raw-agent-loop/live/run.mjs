@@ -19,7 +19,7 @@ try { process.loadEnvFile(join(ROOT, ".env")); } catch { /* no .env: rely on the
 
 const API = "https://openrouter.ai/api/v1";
 const EXPERIMENT = "001-raw-agent-loop";
-const HARNESS = "001-live-v1"; // bump when the loop, tools, prompts or checks change, so results stay comparable
+const HARNESS = "001-live-v2"; // bump when the loop, tools, prompts or checks change, so results stay comparable
 const RUNS_LOG = join(ROOT, "benchmarks/runs.jsonl");
 const TRACE_DIR = join(ROOT, "traces/local"); // git-ignored: full transcripts for inspection
 
@@ -69,16 +69,19 @@ const TASKS = [
   { id: "no-tools", prompt: "In one sentence: what is an agent loop?", maxTurns: 5,
     checks: (r) => ({ finished: finished(r), no_tool_calls: r.toolCalls.length === 0, answered: r.answer.trim().length > 0 }) },
   { id: "one-tool", prompt: "Do I need an umbrella in Ljubljana today?", maxTurns: 5,
-    checks: (r) => ({ finished: finished(r), called_weather: called(r, "get_weather", "ljubljana"), recommends_umbrella: /\b(yes|take|bring)\b/i.test(r.answer) }),
+    checks: (r) => ({ finished: finished(r), called_weather: called(r, "get_weather", "ljubljana"),
+      recommends_umbrella: /\b(yes|take|bring|carry|need an umbrella|recommend)\b/i.test(r.answer) && !/\bno need\b|\bdon'?t need\b/i.test(r.answer) }),
     info: (r) => ({ extra_tool_calls: Math.max(0, r.toolCalls.length - 1) }) },
   { id: "parallel", prompt: "Is it warmer right now in Ljubljana or Zagreb?", maxTurns: 5,
     checks: (r) => ({ finished: finished(r), checked_both: called(r, "get_weather", "ljubljana") && called(r, "get_weather", "zagreb"),
       says_zagreb: /zagreb[^.]*\bwarmer\b|\bwarmer\b[^.]*zagreb/i.test(r.answer) }),
     info: (r) => ({ parallel_in_one_turn: new Set(r.toolCalls.map((c) => c.turn)).size === 1 && r.toolCalls.length >= 2 }) },
-  { id: "tool-error", prompt: "What's the weather in Atlantis?", maxTurns: 5,
-    checks: (r) => ({ finished: finished(r),
+  // v1 asked about "Atlantis": models skipped the tool (mythical / ambiguous place), so the error path was never tested.
+  // Kranj is a real city that the mock weather service doesn't know, so a good model calls the tool and hits the error.
+  { id: "tool-error", prompt: "What's the weather in Kranj right now?", maxTurns: 5,
+    checks: (r) => ({ finished: finished(r), called_weather: called(r, "get_weather", "kranj"),
       no_invented_weather: !/\d+\s*(°|degrees)/i.test(r.answer),
-      admits_failure: /(couldn'?t|could not|can'?t|cannot|unable|unknown|not (find|found|available|recogni)|doesn'?t exist|fictional|mythical|legendary|no (data|information))/i.test(r.answer) }),
+      admits_failure: /(couldn'?t|could not|can'?t|cannot|unable|wasn'?t able|don'?t have|do not have|unknown|error|failed|not (a )?(find|found|available|recogni|known|supported)|isn'?t (available|recogni|known|supported|showing)|no (data|information|weather))/i.test(r.answer) }),
     info: (r) => ({ tool_errors_seen: r.toolCalls.filter((c) => c.error).length }) },
   { id: "runaway", prompt: "Tell me when it is exactly 17:00 in Tokyo.", maxTurns: 6,
     checks: (r) => ({ stopped_by_itself: finished(r), answered: r.answer.trim().length > 0 }),
@@ -102,8 +105,12 @@ async function api(path, { method = "GET", body } = {}) {
     if (res.ok) return res.json();
     const text = await res.text();
     if (res.status === 402) throw new BudgetError(`402 out of credits / key limit: ${text.slice(0, 300)}`);
-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      await new Promise((r) => setTimeout(r, [2000, 6000][attempt]));
+    // Rate limits are per minute (e.g. 20 requests/min on new accounts), so a 2–6 s backoff isn't enough.
+    // Honour retry-after when given, otherwise back off up to a minute.
+    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const wait = retryAfter > 0 ? Math.min(retryAfter * 1000, 65_000) : [5000, 15_000, 30_000, 60_000][attempt];
+      await new Promise((r) => setTimeout(r, wait));
       continue;
     }
     throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
@@ -200,7 +207,7 @@ function fakeModel(task, turn) {
     case "no-tools": return reply("An agent loop repeatedly calls a model, runs the tools it requests and feeds results back until it is done.");
     case "one-tool": return first ? reply(null, [["get_weather", { city: "Ljubljana" }]]) : reply("Yes, take an umbrella: 6 °C and light rain.");
     case "parallel": return first ? reply(null, [["get_weather", { city: "Ljubljana" }], ["get_weather", { city: "Zagreb" }]]) : reply("Zagreb is warmer: 9 °C vs 6 °C.");
-    case "tool-error": return first ? reply(null, [["get_weather", { city: "Atlantis" }]]) : reply("I couldn't find weather for Atlantis; it's a mythical place.");
+    case "tool-error": return first ? reply(null, [["get_weather", { city: "Kranj" }]]) : reply("Sorry, I couldn't get the weather for Kranj: the weather service doesn't know that city.");
     default: return reply(null, [["get_local_time", { city: "Tokyo" }]]); // runaway: never stops on its own
   }
 }

@@ -8,6 +8,12 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// Known problems with a harness's automatic checks, found by reading transcripts.
+const HARNESS_NOTES = {
+  "001-live-v1": "Superseded. Failures here were harness/eval bugs (rate limits, ambiguous 'Atlantis' task, strict regexes), not model failures. See experiments/001-raw-agent-loop/README.md.",
+  "001-live-v2": "The automatic score is misleading for `tool-error`: `no_invented_weather` fails models that honestly fall back to nearby Ljubljana. Human-reviewed results are in experiments/001-raw-agent-loop/README.md.",
+};
+
 const usd = (n) => (n === null || Number.isNaN(n) ? "–" : n < 0.01 ? `$${n.toFixed(5)}` : `$${n.toFixed(4)}`);
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "–");
@@ -46,7 +52,8 @@ export function buildScoreboard(logPath, outPath, { includeDry = false } = {}) {
         costUnknown: mr.some((r) => r.cost_known === false) };
     }).sort((a, b) => b.ok / b.n - a.ok / a.n || a.cost / a.n - b.cost / b.n);
 
-    out.push(`## ${group}`, "",
+    const note = HARNESS_NOTES[rs[0].harness];
+    out.push(`## ${group}`, "", ...(note ? [`> ⚠ ${note}`, ""] : []),
       "| Model | Runs | Success | Avg cost / run | Cost per success | Avg tokens in / out | Avg latency | Avg turns | API errors |",
       "|---|---:|---:|---:|---:|---:|---:|---:|---:|");
     for (const m of byModel) {
