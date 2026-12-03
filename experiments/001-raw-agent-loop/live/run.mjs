@@ -76,7 +76,7 @@ const TASKS = [
     checks: (r) => ({ finished: finished(r), checked_both: called(r, "get_weather", "ljubljana") && called(r, "get_weather", "zagreb"),
       says_zagreb: /zagreb[^.]*\bwarmer\b|\bwarmer\b[^.]*zagreb/i.test(r.answer) }),
     info: (r) => ({ parallel_in_one_turn: new Set(r.toolCalls.map((c) => c.turn)).size === 1 && r.toolCalls.length >= 2 }) },
-  // v1 asked about "Atlantis": models skipped the tool (mythical / ambiguous place), so the error path was never tested.
+  // v1 asked about "Atlantis": in 11 of 27 runs models skipped the tool (mythical / ambiguous place), so the error path often wasn't tested.
   // Kranj is a real city that the mock weather service doesn't know, so a good model calls the tool and hits the error.
   { id: "tool-error", prompt: "What's the weather in Kranj right now?", maxTurns: 5,
     checks: (r) => ({ finished: finished(r), called_weather: called(r, "get_weather", "kranj"),

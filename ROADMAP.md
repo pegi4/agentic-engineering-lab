@@ -210,6 +210,7 @@ For an initial framework survey, implement steps 1–4 and a simple approval gat
 - [ ] MCP: client, server, host, tools, resources, prompts, discovery, capabilities and transports
 - [ ] MCP authorization, tool validation and trust boundaries
 - [ ] MCP Apps: UI resources, tool-linked UI metadata, iframe isolation, host/app bridge and application context
+- [ ] MCP Apps in practice (interactive connectors in Claude): opening an app beside the chat or full screen, app tools (the model acts inside the app's UI) and embedded websites. App tools and embedded websites are in public preview (2026-11); check which hosts and plans support what
 - [ ] AG-UI: agent-to-user-interface events, streaming and state synchronization
 - [ ] A2A: agent discovery, tasks and inter-agent communication; distinguish from MCP
 - [ ] Capability negotiation, protocol versioning, error handling and lifecycle management
@@ -219,6 +220,13 @@ For an initial framework survey, implement steps 1–4 and a simple approval gat
 - [ ] Build a small .NET MCP server with synthetic CRM read and update tools.
 - [ ] Connect it to a C# agent and a TypeScript agent without changing the server contract.
 - [ ] Build an MCP App for inspecting mock case data. Render it using the official basic-host example first, then an Angular host.
+- [ ] **`015-mcp-apps`**: try MCP Apps hands-on, in small steps:
+  - [ ] Try an existing interactive connector in Claude as a user. Note what the model can see and do inside the app, and what needs approval.
+  - [ ] Run an official example (e.g. `@modelcontextprotocol/server-map`) and trace the flow: tool call → `_meta.ui.resourceUri` → `ui://` resource → sandboxed iframe → `ui/initialize` and `tools/call` over `postMessage`.
+  - [ ] Build a step-through simulator of that flow: host, server and iframe side by side, with every JSON-RPC message.
+  - [ ] Render the same app in basic-host and in Claude (a local server needs a tunnel and a custom connector; use synthetic data only), and compare how each host behaves.
+  - [ ] Add app tools, so the model changes what the app shows. Check who decides each action: user, model, app or host.
+  - [ ] Attack it: try parent-page access, a blocked network origin, and an unauthorized tool call from the UI. Record what the iframe, CSP, host and server each stop.
 - [ ] Explore `AppBridge`, UI-to-tool calls, app-to-host context updates, and inline versus side-panel rendering.
 - [ ] Try AG-UI streaming independently of MCP Apps. Compare with a small custom SSE/event interface.
 - [ ] Implement a minimal A2A exchange between two test agents; identify when a local function or MCP tool is simpler.
@@ -229,6 +237,9 @@ For an initial framework survey, implement steps 1–4 and a simple approval gat
 ### Read
 
 - [MCP Specification](https://modelcontextprotocol.io/)
+- [MCP Apps — Overview](https://modelcontextprotocol.io/extensions/apps/overview) and [build guide](https://modelcontextprotocol.io/extensions/apps/build)
+- [Claude — Open your apps in Claude and work in them together](https://claude.com/resources/articles/interactive-connectors-full-tool) (interactive connectors, 2026-11-10)
+- [Claude — MCP Apps getting started](https://claude.com/docs/connectors/building/mcp-apps/getting-started)
 - [MCP Apps SDK](https://github.com/modelcontextprotocol/ext-apps)
 - [MCP Apps Basic Host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host)
 - [AG-UI](https://docs.ag-ui.com/)
@@ -294,7 +305,7 @@ AWS is a useful starting point for the lab, not a restriction. Compare service a
 - [ ] Build one small Angular playground with a chat pane and a right-side application surface.
 - [ ] Implement a structured GenUI component demo (table, chart, form).
 - [ ] Render a generated HTML/JS artifact in an isolated preview.
-- [ ] Render the Phase 05 MCP App in the same host, inline and in the side panel.
+- [ ] Render the Phase 05 MCP App (`015-mcp-apps`) in the same host, inline and in the side panel.
 - [ ] Verify that user selection updates the agent context and that business mutations always use authorized backend tools.
 - [ ] Compare when native UI, GenUI, Artifacts and MCP Apps are the simplest fit.
 

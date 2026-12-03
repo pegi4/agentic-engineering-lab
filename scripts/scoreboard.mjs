@@ -10,8 +10,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // Known problems with a harness's automatic checks, found by reading transcripts.
 const HARNESS_NOTES = {
-  "001-live-v1": "Superseded. Failures here were harness/eval bugs (rate limits, ambiguous 'Atlantis' task, strict regexes), not model failures. See experiments/001-raw-agent-loop/README.md.",
-  "001-live-v2": "The automatic score is misleading for `tool-error`: `no_invented_weather` fails models that honestly fall back to nearby Ljubljana. Human-reviewed results are in experiments/001-raw-agent-loop/README.md.",
+  "001-live-v1": "Superseded. Most of the 10 failures were harness/eval problems (rate limits, ambiguous 'Atlantis' task, strict regexes), and 5 'Atlantis' runs passed without calling the tool. See experiments/001-raw-agent-loop/README.md.",
+  "001-live-v2": "The automatic score is misleading: 21 of 22 failures are wrong (`no_invented_weather` fails honest fallbacks to nearby Ljubljana; `admits_failure` misses curly apostrophes), and 4 bad Llama runs pass. Transcript review (by one AI reviewer) is in experiments/001-raw-agent-loop/README.md.",
 };
 
 const usd = (n) => (n === null || Number.isNaN(n) ? "–" : n < 0.01 ? `$${n.toFixed(5)}` : `$${n.toFixed(4)}`);

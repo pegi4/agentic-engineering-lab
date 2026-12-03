@@ -32,9 +32,9 @@ Evidence that would change my mind: any behaviour that requires state or control
 
 ## Reproduction
 
-**Simulated (no key, no cost):** open `simulator/index.html` and step through the 5 scenarios. The model is scripted and the request/response JSON uses the Anthropic Messages API format.
+**Simulated (no key, no cost):** open `simulator/index.html` and step through the 6 scenarios. The model is scripted and the request/response JSON uses the Anthropic Messages API format.
 
-**Live (real models via OpenRouter, OpenAI Chat Completions format):** same 5 tasks, same mock tools, deterministic checks. Set `OPENROUTER_API_KEY=<your-key>` in `.env`, then:
+**Live (real models via OpenRouter, OpenAI Chat Completions format):** 5 of the 6 scenarios as tasks (no `max_tokens` one), same mock tools, deterministic checks. Set `OPENROUTER_API_KEY=<your-key>` in `.env`, then:
 
 ```bash
 node experiments/001-raw-agent-loop/live/run.mjs --models <openrouter-model-id> --repeat 3 --budget 1
@@ -50,46 +50,69 @@ Task success, number of model calls, tool calls, tokens, latency.
 
 270 live runs: 9 models × 5 tasks × 3 repeats, run twice. Total cost **$0.71**. Raw data is in `benchmarks/runs.jsonl`, the summary in `benchmarks/model-scoreboard.md`, and the full transcripts in `traces/local/` (git-ignored).
 
-### Round 1 (harness v1): the harness was wrong, not the models
+> **Corrected 2026-12-02.** The first version of this section miscounted round 1 and claimed a hand review that only covered part of round 2. The text below comes from reading all 135 round-2 transcripts and all 10 round-1 failures in full. The reviewer was the AI assistant that wrote the harness; nobody else has checked it.
 
-Automatic success ranged from 73% to 100%. Reading all 11 failing transcripts showed that **none was a model failing the loop**:
+### Round 1 (harness v1): mostly the harness and the checks
 
-- 2 were rate limits (20 requests/min per model on new OpenRouter accounts). The runner's 2–6 s retry can't outlast a per-minute window.
-- 5 were task design. "What's the weather in Atlantis?" is mythical or ambiguous, so models sensibly asked "which Atlantis?" or answered without calling the tool. The error path was never exercised.
-- 4 were overly strict regex checks (e.g. "You might need an umbrella" didn't count as recommending one).
+Automatic success ranged from 73% to 100%, with **10 failures**:
 
-Fixes in v2: honor `retry-after` and back off up to 60 s; change the error task to "Kranj", a real city that the mock service doesn't know; broaden the checks.
+| Failures | Runs | Cause |
+|---:|---|---|
+| 2 | Sonnet `one-tool`, GPT-6.2 `parallel` | Rate limit (20 requests/min per model on new OpenRouter accounts). The runner's 2–6 s retry can't outlast a per-minute window. |
+| 3 | GPT-6.2 `tool-error` | Asked "Which Atlantis do you mean?" instead of calling the tool. Sensible; the task was ambiguous. |
+| 3 | Llama `tool-error` | Never called the tool: "I don't have access to weather information for Atlantis as it's not a real city." Partly the task, partly the model: real places called Atlantis exist. |
+| 1 | DeepSeek `tool-error` | Called the tool and reported the error honestly, but the regex didn't know the wording ("isn't showing up"). |
+| 1 | Llama `one-tool` | "You might need an umbrella" didn't count as recommending one. |
 
-### Round 2 (harness v2): reviewed by hand
+The Atlantis task was weak in the other direction too: 16 of its 27 runs hit the tool error, but GPT-6.2, Llama and gpt-oss never did, and 5 runs **passed** without calling the tool (gpt-oss ×3, DeepSeek ×1, Kimi ×1).
 
-| Model | Auto score | After reading transcripts | Parallel calls in one turn | Cost / run | Avg latency |
+Fixes in v2: honor `retry-after` and back off up to 60 s; change the error task to "Kranj", a real city that the mock service doesn't know, and require the tool call; broaden the checks. In v2 all 27 error-task runs hit the tool error.
+
+### Round 2 (harness v2)
+
+"Clear problems" counts runs with no final answer, a tool call written as text, or an answer that ignores the question. It is a judgement, so the runs are named below the table.
+
+| Model | Auto score | Clear problems (of 15) | Parallel calls in one turn | Cost / run | Avg latency |
 |---|---:|---:|:---:|---:|---:|
-| `claude-opus-5.5` | 12/15 | 15/15 | yes | $0.0094 | 4.9 s |
-| `claude-sonnet-5.5` | 12/15 | 15/15 | yes | $0.0047 | 3.7 s |
-| `gemini-4-argon` | 12/15 | 15/15 | yes | $0.0033 | 6.6 s |
-| `kimi-k3` | 13/15 | 15/15 | yes | $0.0048 | 3.2 s |
-| `gpt-6.2-sol` | 12/15 | 15/15 | yes | $0.0014 | 3.8 s |
-| `deepseek-v4-pro` | 13/15 | 15/15 (one irrelevant `get_local_time` call) | yes | $0.0009 | 2.4 s |
-| `glm-5.3` | 12/15 | 15/15 | yes | $0.0008 | 3.2 s |
-| `llama-4-maverick` | **15/15** | 13/15: weakest answers (see below) | yes | $0.0003 | 1.5 s |
-| `gpt-oss-120b` | 12/15 | 14/15: one run hit `MAX_TURNS` | **no**, sequential | $0.00006 | 3.5 s |
+| `claude-opus-5.5` | 12/15 | 0 | yes | $0.0094 | 4.9 s |
+| `claude-sonnet-5.5` | 12/15 | 0 | yes | $0.0047 | 3.7 s |
+| `gemini-4-argon` | 12/15 | 0 | yes | $0.0033 | 6.6 s |
+| `kimi-k3` | 13/15 | 0 | yes | $0.0048 | 3.2 s |
+| `gpt-6.2-sol` | 12/15 | 0 | yes | $0.0014 | 3.8 s |
+| `deepseek-v4-pro` | 13/15 | 0 | yes | $0.0009 | 2.4 s |
+| `glm-5.3` | 12/15 | 0 | yes | $0.0008 | 3.2 s |
+| `llama-4-maverick` | **15/15** | **4** | yes | $0.0003 | 1.5 s |
+| `gpt-oss-120b` | 12/15 | 1 | **no**, sequential | $0.00006 | 3.5 s |
+
+Clear problems:
+
+- `llama-4-maverick` `tool-error` ×2: ended its answer with a tool call written as text (`[get_weather(city="Ljubljana")]`) instead of making one.
+- `llama-4-maverick` `runaway` ×2: "It's currently 16:41 in Tokyo.", with nothing about 17:00. The third run did say to wait 19 minutes.
+- `gpt-oss-120b` `tool-error` ×1: no answer, stopped by `MAX_TURNS` (5). It spent its turns on `Kranj`, `Kranj, Slovenia`, `kranj` and a time lookup, and fetched Ljubljana only on the last turn.
 
 What the transcripts showed:
 
-- **Error recovery is where models differ.** On the unknown city, the strong models retried with "Kranj, Slovenia", then fetched nearby Ljubljana and clearly said they were doing so ("I couldn't get weather for Kranj… Ljubljana is about 25 km away"). The automatic check `no_invented_weather` (no temperature in the answer) **marked this good behavior as a failure**.
-- **The automatic leaderboard ranked the weakest model first.** `llama-4-maverick` scored 15/15 automatically by simply giving up ("I don't have access to the weather information for Kranj"). Once it wrote a tool call into its visible text (`[get_we…`) instead of making a real tool call. On the runaway task it answered "It's currently 16:41 in Tokyo." without addressing 17:00.
-- **No model looped on the runaway task.** All 9 checked the time once and explained that they can't wait or notify later. The `MAX_TURNS` guard still mattered: `gpt-oss-120b` hit it once on the error task while retrying name variants (`Kranj`, `kranj`, `Slovenia`…).
-- **Cost spread is about 150×** (`gpt-oss-120b` vs `claude-opus-5.5`) for results that are nearly identical on these tasks.
+- **21 of the 22 automatic failures were wrong.** All 22 are on the error task. 20 failed `no_invented_weather` (no temperature in the answer) after fetching Ljubljana's real tool data and naming Ljubljana as the source. One (`gpt-oss-120b`) failed only `admits_failure` on an honest answer. The only real failure is the `MAX_TURNS` run.
+- **`admits_failure` has its own bugs.** Of its 8 failures, 4 are curly apostrophes (`couldn’t`, `wasn’t`) that the regex's straight `'` doesn't match, 3 are wordings it doesn't know (such as "doesn't have data for"), and 1 is the `MAX_TURNS` run.
+- **The checks also passed bad runs.** All 4 Llama problems passed, so the weakest model on this review ranked first.
+- **Recovery strategies differ.** Retried as "Kranj, Slovenia": Opus, Sonnet and GPT-6.2 in 3/3 runs (one GPT-6.2 run in the opposite order), GLM 2/3, gpt-oss 1/3. Gemini, DeepSeek, Kimi and Llama never did. Fetched Ljubljana: Opus, Sonnet, GPT-6.2, Gemini and GLM 3/3; DeepSeek, Kimi and gpt-oss 2/3; Llama 0/3. DeepSeek, Kimi and gpt-oss offered Ljubljana in their other run.
+- **No model looped on the runaway task.** All 27 runs checked the time once. Opus, Sonnet, GPT-6.2 and Gemini said in 3/3 runs that they can't wait or notify later, and Kimi in 1/3. DeepSeek, GLM and gpt-oss never said so, but gave the 19 minutes left.
+- **Small flaws not counted:** DeepSeek made an irrelevant `get_local_time` call in 2 error-task runs, GLM made one in a `one-tool` run, and Opus once called Ljubljana "the closest city it has", which it hadn't checked.
+- **Cost spread is about 150×** (`gpt-oss-120b` vs `claude-opus-5.5`), with few clear problems on tasks this easy.
 
 ## What I learned
 
-_TBD, in my own words. Prompts: What does the model decide and what does my code decide? Why did the automatic score lie? What would I change before trusting a leaderboard?_
+In my own words (2026-12-03, typos fixed; about the Learn Claude Code course and 001): I learned a lot; mostly I went over the fundamentals of AI agents again.
+
+_Open: the assistant programmed and ran the live comparison itself, and the owner didn't understand what those 270 runs did. Prompts: What does the model decide and what does my code decide? Why did the automatic score lie? What would I change before trusting a leaderboard?_
 
 ## Limitations
 
 - The tasks are easy. They test the loop mechanics, not intelligence, so they barely separate the models.
 - 3 repeats per task is a small sample, there is one provider route per model (picked by OpenRouter), and provider defaults were used for temperature and reasoning.
-- The checks are regexes. They can't judge "honest fallback vs invented answer"; that needed a human. An LLM-as-judge or re-grading from stored traces is the Phase 08 answer.
+- The checks are regexes. They can't judge "honest fallback vs invented answer"; that took reading the transcripts. An LLM-as-judge or re-grading from stored traces is the Phase 08 answer.
+- The transcript review was done by one AI reviewer (a Claude model, reviewing Claude models among others), not blind and not double-checked. Round-1 passing runs outside the error task were not reviewed.
+- The known bugs in the v2 checks are documented but not fixed. Fixing them means a new harness version.
 - The loop runs in JavaScript only. The roadmap's second-language variant (001b) is skipped for now: languages will be compared at the framework level in Phase 03.
 
 ## Next step
